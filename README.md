@@ -80,10 +80,12 @@ This installs automatically:
 │   ├── Upload.php             #   File uploads (per-format extraction)
 │   ├── DocumentGenerator.php  #   Document generation (10 formats)
 │   ├── Conversations.php      #   Conversation persistence
-│   └── Amphores.php           #   Amphorae (global + personal)
+│   ├── Amphores.php           #   Amphorae (global + personal)
+│   ├── Lang.php               #   i18n runtime (Lang::t / Lang::detect)
+│   └── locales/               #   i18n dictionaries (fr.php, en.php, ru.php)
 ├── public/                    # SPA (vanilla HTML / CSS / JS)
 │   ├── index.html
-│   └── assets/                #   hermes.css, hermes.js
+│   └── assets/                #   hermes.css, hermes.js, i18n/ (i18n.js + fr/en/ru dictionaries)
 ├── ressources/
 │   └── config.php.example     # Configuration template
 ├── data/                      # Runtime data (git-ignored)
@@ -260,6 +262,33 @@ A **"🎤"** button in the message input allows voice dictation: the recording (
 ## Reasoning levels
 
 If the model supports several reasoning levels, a selector (🧠) in the interface lets you choose the level for each message (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`). A level can also be fixed in the configuration (`llm.raisonnement`); when it is empty, the user's per-message choice takes precedence.
+
+## Multi-language (fr / en / ru)
+
+The interface and every user-visible server message are available in **French** (default), **English** and **Russian**.
+
+### How the language is chosen
+
+- **First visit**: the browser language (`navigator.languages`) is used, by 2-letter prefix.
+- **Afterwards**: the user's choice is stored in `localStorage` (`hermes_lang`) and takes precedence.
+- The flag selector in the header (🇫🇷 / 🇬🇧 / 🇷🇺) switches the language immediately (re-renders the interface, no reload).
+- Every API request sends the current `lang` (2 letters). On the server, the resolution order is: explicit `lang` parameter > `Accept-Language` header (q-weights, 2-letter prefix) > French fallback.
+
+### Architecture (zero dependency, zero build)
+
+- **Client**: `public/assets/i18n/i18n.js` (runtime: `t()`, detection, `setLocale()`) + one dictionary per language — `fr.js` / `en.js` / `ru.js` — with flat keys (e.g. `chat.envoyer`). `fr` is loaded statically; the other dictionaries are injected on demand. Static elements are translated through `data-i18n*` attributes.
+- **Server**: `lib/Lang.php` (runtime: `Lang::t()`, `Lang::detect()`, `Lang::existe()`) + one dictionary per language — `lib/locales/{fr,en,ru}.php` — with flat keys (e.g. `chat.erreur_streaming`). A missing key falls back to French, then to the key itself.
+- Key parity between the three dictionaries is enforced by `php tests/test_lang.php` and `node tests/test_i18n.js`.
+
+### Adding a language
+
+1. **Server**: copy `lib/locales/fr.php` to `lib/locales/xx.php`, translate the values (same keys, same `{var}` placeholders), and add `xx` to `Lang::SUPPORTED` in `lib/Lang.php`.
+2. **Client**: copy `public/assets/i18n/fr.js` to `public/assets/i18n/xx.js` (same keys), add `xx` to `SUPPORTED` in `i18n.js`, and add an `<option value="xx">` to `#select-langue` in `public/index.html`.
+3. Run `php tests/test_lang.php` and `node tests/test_i18n.js` to check parity.
+
+### Language of the LLM's responses
+
+The UI language does **not** force the language the model answers in: the response language is driven by the **system prompt** (`agent.system_prompt` in `data/config.php`, default: *"Tu es Hermes, un assistant utile. Réponds en français."*). To make the model answer in another language, change that prompt — or use an amphora whose system prompt is written in the target language.
 
 ## Amphorae: custom system contexts
 

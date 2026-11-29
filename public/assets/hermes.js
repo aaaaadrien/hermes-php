@@ -55,6 +55,20 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s)
   .replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** Libellés localisés des niveaux de raisonnement (clés → t()). */
+function labelsRaisonnement() {
+  return {
+    none: t('reasoning.none'),
+    minimal: t('raisonnement.minimal'),
+    low: t('reasoning.low'),
+    medium: t('reasoning.medium'),
+    high: t('reasoning.high'),
+    xhigh: t('reasoning.very_high'),
+    user: t('reasoning.user'),
+    '': t('reasoning.default'),
+  };
+}
+
 async function api(path, options = {}) {
   const opts = { credentials: 'include', ...options };
   if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
@@ -65,10 +79,10 @@ async function api(path, options = {}) {
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) {
     const data = await res.json();
-    if (!res.ok) throw new Error(data.erreur || ('Erreur HTTP ' + res.status));
+    if (!res.ok) throw new Error(data.erreur || t('toast.http_error', { code: res.status }));
     return data;
   }
-  if (!res.ok) throw new Error('Erreur HTTP ' + res.status);
+  if (!res.ok) throw new Error(t('toast.http_error', { code: res.status }));
   return res;
 }
 
@@ -142,7 +156,7 @@ async function changerTheme(t) {
   try {
     await api('api/profile', { method: 'PUT', body: { theme: t } });
     appliquerTheme(t);
-  } catch (e) { toast('Erreur lors de la sauvegarde du thème'); }
+  } catch (e) { toast(t('toast.theme_error')); }
 }
 
 // ============================ Markdown (sécurisé) ============================
@@ -236,7 +250,7 @@ async function init() {
     Object.assign(CONFIG, await api('api/config'));
   } catch (e) {
     document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif">'
-      + 'Impossible de charger la configuration : ' + esc(e.message) + '</div>';
+      + esc(t('login.config_error', { msg: e.message })) + '</div>';
     return;
   }
   appliquerConfig();
@@ -289,12 +303,12 @@ function appliquerConfig() {
       const div = document.createElement('div');
       div.className = 'menu-item';
       div.dataset.level = niv;
-      const labels = { none: 'Aucun', minimal: 'Minimal', low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', user: 'Utilisateur', '': 'Par défaut' };
+      const labels = labelsRaisonnement();
       div.textContent = labels[niv] || niv;
       menuRais.appendChild(div);
     }
     majMenuRais();
-    const labels = { none: 'Aucun', minimal: 'Minimal', low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', user: 'Utilisateur', '': 'Par défaut' };
+    const labels = labelsRaisonnement();
     $('reasoning-label').textContent = labels[reasoningNiveau] || reasoningNiveau;
   } else if (rm) {
     reasoningNiveau = rm; // niveau imposé
@@ -329,8 +343,8 @@ function montrerLogin(erreur) {
   $('login-screen').classList.remove('hidden');
   $('app').classList.add('hidden');
   const sous = (CONFIG.auth_mode === 'userpass' && CONFIG.register_enabled)
-    ? 'Connectez-vous ou créez un compte pour continuer.'
-    : 'Connectez-vous pour continuer.';
+    ? t('login.register_subtitle')
+    : t('login.login_subtitle');
   $('login-subtitle').textContent = sous;
   if (erreur) {
     $('login-error').textContent = erreur;
@@ -359,31 +373,31 @@ function rendreUser() {
 
     const itemProfil = document.createElement('div');
     itemProfil.className = 'menu-item';
-    itemProfil.textContent = 'Profil';
+    itemProfil.textContent = t('menu.profile');
     itemProfil.addEventListener('click', () => { menu.classList.add('hidden'); ouvrirModale('profil'); });
     menu.appendChild(itemProfil);
 
     if (USER.is_admin) {
       const itemConfig = document.createElement('div');
       itemConfig.className = 'menu-item';
-      itemConfig.textContent = 'Config système';
+      itemConfig.textContent = t('menu.config');
       itemConfig.addEventListener('click', () => { menu.classList.add('hidden'); ouvrirModaleConfig(); });
       menu.appendChild(itemConfig);
 
       const itemAdmin = document.createElement('div');
       itemAdmin.className = 'menu-item';
-      itemAdmin.textContent = 'Administration';
+      itemAdmin.textContent = t('menu.admin');
       itemAdmin.addEventListener('click', () => { menu.classList.add('hidden'); ouvrirAdmin(); });
       menu.appendChild(itemAdmin);
     }
 
     const itemDeconnexion = document.createElement('div');
     itemDeconnexion.className = 'menu-item';
-    itemDeconnexion.textContent = 'Déconnexion';
+    itemDeconnexion.textContent = t('menu.logout');
     itemDeconnexion.addEventListener('click', () => { menu.classList.add('hidden'); faireLogout(); });
     menu.appendChild(itemDeconnexion);
   } else {
-    $('user-name').textContent = 'Anonyme';
+    $('user-name').textContent = t('menu.anonymous');
     $('user-avatar').textContent = '?';
   }
 }
@@ -425,7 +439,7 @@ async function faireRegister(ev) {
       method: 'POST',
       body: { username: $('reg-username').value, password: $('reg-password').value },
     });
-    toast('Compte créé, vous pouvez vous connecter.');
+    toast(t('toast.account_created'));
     basculerOngletLogin('login');
   } catch (e) {
     $('login-error').textContent = e.message;
@@ -462,21 +476,21 @@ function rendreConvListe() {
   const liste = $('conv-list');
   liste.innerHTML = '';
   if (!CONVERSATIONS.length) {
-    liste.innerHTML = '<div class="conv-empty-mini" style="color:var(--texte-doux);font-size:.82rem;padding:8px">Aucune conversation.</div>';
+    liste.innerHTML = '<div class="conv-empty-mini" style="color:var(--texte-doux);font-size:.82rem;padding:8px">' + t('toast.no_conversation') + '</div>';
     return;
   }
   for (const c of CONVERSATIONS) {
     const item = document.createElement('div');
     item.className = 'conv-item' + (c.id === conversationId ? ' active' : '');
     item.innerHTML =
-      '<span class="conv-item-title">' + esc(c.titre || 'Nouvelle conversation') + '</span>'
+      '<span class="conv-item-title">' + esc(c.titre || t('conv.new')) + '</span>'
       + '<span class="conv-item-actions">'
-      + '<button data-action="rename" title="Renommer">✏️</button>'
-      + '<button data-action="delete" title="Supprimer">🗑</button>'
+      + '<button data-action="rename" title="' + t('conv.rename') + '">✏️</button>'
+      + '<button data-action="delete" title="' + t('conv.delete') + '">🗑</button>'
       + '</span>';
     item.addEventListener('click', (e) => {
       if (e.target.dataset.action === 'delete') { supprimerConversation(c.id); return; }
-      if (e.target.dataset.action === 'rename') { renommerConversation(c.id, c.titre || 'Nouvelle conversation'); return; }
+      if (e.target.dataset.action === 'rename') { renommerConversation(c.id, c.titre || t('conv.new')); return; }
       ouvrirConversation(c.id);
     });
     liste.appendChild(item);
@@ -517,7 +531,7 @@ function mettreAJourIndicateurEphemere() {
   const btn = $('btn-ephemeral');
   if (!btn) return;
   btn.classList.toggle('active', modeEphemere);
-  btn.title = modeEphemere ? 'Quitter le mode éphémère' : 'Conversation éphémère (non sauvegardée)';
+  btn.title = modeEphemere ? t('sidebar.leave_ephemeral') : t('sidebar.ephemeral');
   const banniere = $('ephemeral-banner');
   if (banniere) banniere.classList.toggle('hidden', !modeEphemere);
 }
@@ -539,14 +553,14 @@ async function ouvrirConversation(id) {
       ajouterMessage(m.role, m.content, m.pieces_jointes || [], m.audio_b64 || null, m.id || null, m.meta || null);
     }
   } catch (e) {
-    toast('Impossible de charger la conversation : ' + e.message);
+    toast(t('toast.conv_error', { msg: e.message }));
   }
   rendreConvListe();
   defilerBas();
 }
 
 async function supprimerConversation(id) {
-  if (!confirm('Supprimer cette conversation ?')) return;
+  if (!confirm(t('conv.delete_confirm'))) return;
   try {
     await api('api/conversations/' + id, { method: 'DELETE' });
   } catch (e) { toast(e.message); return; }
@@ -558,7 +572,7 @@ async function supprimerConversation(id) {
 }
 
 async function renommerConversation(id, ancienTitre) {
-  const nouveauTitre = prompt('Nouveau nom pour cette conversation :', ancienTitre);
+  const nouveauTitre = prompt(t('conv.rename_prompt'), ancienTitre);
   if (nouveauTitre === null || nouveauTitre.trim() === '') return;
   try {
     await api('api/conversations/' + id, { method: 'PUT', body: { titre: nouveauTitre.trim() } });
@@ -568,7 +582,7 @@ async function renommerConversation(id, ancienTitre) {
 
 function viderChat() {
   const zone = $('chat-messages');
-  zone.innerHTML = '<div class="conv-empty" id="conv-empty"><div class="conv-empty-icon">📜</div><p>Posez votre question pour commencer.</p></div>';
+  zone.innerHTML = '<div class="conv-empty" id="conv-empty"><div class="conv-empty-icon">📜</div><p>' + t('chat.empty') + '</p></div>';
 }
 
 // ============================ Amphores ============================
@@ -587,12 +601,12 @@ function rendreSelectAmphore() {
   sel.innerHTML = '';
   const aucun = document.createElement('option');
   aucun.value = '';
-  aucun.textContent = 'Aucun (prompt par défaut)';
+  aucun.textContent = t('amphore.none');
   sel.appendChild(aucun);
   for (const a of AMPHORES) {
     const o = document.createElement('option');
     o.value = a.id;
-    o.textContent = a.nom + (a.niveau === 'global' ? ' (globale)' : '');
+    o.textContent = a.nom + (a.niveau === 'global' ? ' ' + t('amphore.global') : '');
     sel.appendChild(o);
   }
   sel.value = amphoreId || '';
@@ -607,12 +621,16 @@ function majBoutonSupprAmphore() {
   $('btn-amphore-edit').classList.toggle('hidden', !peutEditer);
 }
 
+function titreModaleAmphore() {
+  return modalAmphoreId
+    ? t('sidebar.amphore_edit')
+    : (modalAmphoreGlobal ? t('admin.new_global_amphore') : t('amphore.new'));
+}
+
 function ouvrirModaleAmphore(amphore, global) {
   modalAmphoreId = amphore ? amphore.id : null;
   modalAmphoreGlobal = amphore ? amphore.niveau === 'global' : !!global;
-  $('modal-amphore-title').textContent = amphore
-    ? 'Éditer l\'amphore'
-    : (modalAmphoreGlobal ? 'Nouvelle amphore globale' : 'Nouvelle amphore');
+  $('modal-amphore-title').textContent = titreModaleAmphore();
   $('amphore-name').value = amphore ? amphore.nom : '';
   $('amphore-description').value = amphore ? (amphore.description || '') : '';
   $('amphore-prompt').value = amphore ? (amphore.system_prompt || '') : '';
@@ -639,7 +657,7 @@ async function creerAmphore(ev) {
     if (USER && USER.is_admin && $('admin-panel') && $('admin-panel').classList.contains('open')) {
       chargerAmphoresAdmin();
     }
-    toast('Amphore enregistrée.');
+    toast(t('toast.amphore_saved'));
   } catch (e) {
     $('amphore-error').textContent = e.message;
     $('amphore-error').classList.remove('hidden');
@@ -648,12 +666,12 @@ async function creerAmphore(ev) {
 
 async function supprimerAmphore() {
   if (!amphoreId) return;
-  if (!confirm('Supprimer cette amphore ?')) return;
+  if (!confirm(t('amphore.delete_confirm'))) return;
   try {
     await api('api/amphores/' + amphoreId, { method: 'DELETE' });
     amphoreId = '';
     chargerAmphores();
-    toast('Amphore supprimée.');
+    toast(t('toast.amphore_deleted'));
   } catch (e) { toast(e.message); }
 }
 
@@ -679,7 +697,7 @@ function ajouterMessage(role, texte, pieces, audioB64 = null, messageId = null, 
   const msg = document.createElement('div');
   msg.className = 'msg ' + role;
   const icone = role === 'user' ? '👤' : '📜';
-  const nomMeta = role === 'user' ? (USER ? USER.username : 'Vous') : 'Hermes';
+  const nomMeta = role === 'user' ? (USER ? USER.username : t('chat.you')) : 'Hermes';
   const ttsHtml = (role === 'assistant' && CONFIG.tts_enabled) ? '<div class="msg-tts-left"></div>' : '';
   const infoHtml = (role === 'assistant' && CONFIG.tts_enabled) ? '<div class="msg-info-right"></div>' : '';
   msg.innerHTML =
@@ -729,10 +747,10 @@ function ajouterTts(msg, texte, audioB64 = null, meta = null) {
   if (!zoneTts) return;
   const btnGen = document.createElement('button');
   btnGen.textContent = '🔊';
-  btnGen.title = 'Générer le TTS';
+  btnGen.title = t('chat.tts_generate');
   const btnPlay = document.createElement('button');
   btnPlay.textContent = '▶️';
-  btnPlay.title = 'Écouter';
+  btnPlay.title = t('chat.tts_listen');
   const audioMap = new WeakMap();
   const info = { blob: null, audio: null };
   audioMap.set(btnPlay, info);
@@ -744,7 +762,7 @@ function ajouterTts(msg, texte, audioB64 = null, meta = null) {
     info.audio.onended = () => { btnPlay.textContent = '▶️'; };
     btnPlay.disabled = false;
     btnGen.textContent = '🔄';
-    btnGen.title = 'Régénérer le TTS';
+    btnGen.title = t('chat.tts_regenerate');
   } else {
     btnPlay.disabled = true;
   }
@@ -766,13 +784,13 @@ function ajouterTts(msg, texte, audioB64 = null, meta = null) {
         info.audio.onended = () => { btnPlay.textContent = '▶️'; };
         btnPlay.disabled = false;
         btnGen.textContent = '🔄';
-        btnGen.title = 'Régénérer le TTS';
+        btnGen.title = t('chat.tts_regenerate');
         btnGen.disabled = false;
       })
       .catch((e) => {
         btnGen.textContent = '🔊';
         btnGen.disabled = false;
-        toast('Erreur TTS : ' + e.message);
+        toast(t('toast.tts_error', { msg: e.message }));
       });
   });
   btnPlay.addEventListener('click', () => {
@@ -811,15 +829,15 @@ function rendrePieces(zone, pieces) {
       a.className = 'attachment-chip';
       a.href = dataUri;
       a.download = p.nom || 'image.png';
-      a.textContent = '⬇ ' + (p.nom || 'Télécharger l\'image');
-      a.title = 'Télécharger l\'image';
+      a.textContent = '⬇ ' + (p.nom || t('chat.download_image'));
+      a.title = t('chat.download_image');
       zone.appendChild(a);
     } else if (p.type === 'fichier' && p.b64) {
       const a = document.createElement('a');
       a.className = 'attachment-chip';
       a.href = 'data:' + (p.mime || 'application/octet-stream') + ';base64,' + p.b64;
       a.download = p.nom || 'fichier';
-      a.textContent = '⬇ ' + (p.nom || 'Télécharger');
+      a.textContent = '⬇ ' + (p.nom || t('chat.download'));
       zone.appendChild(a);
     } else if (p.type && p.nom) {
       // Fichier joint initial (image/audio/texte) : simple chip
@@ -963,7 +981,7 @@ function basculerBoutonArret(arret) {
   const btn = $('btn-send');
   btn.classList.toggle('stop', arret);
   btn.textContent = arret ? '✘' : '➤';
-  btn.title = arret ? 'Arrêter la génération (Échap)' : 'Envoyer';
+  btn.title = arret ? t('chat.stop') : t('chat.send');
 }
 
 /** Demande l'arrêt de la requête en cours (bouton ✘ ou touche Échap). */
@@ -995,22 +1013,23 @@ async function streamChat(convId, message, reasoning, amphore, fichier, signal, 
       const asst = asstCourant;
       if (asst && asst.etape) {
         asst.etape.classList.remove('hidden');
-        asst.etape.textContent = '⏳ Préparation du fichier...';
+        asst.etape.textContent = '⏳ ' + t('chat.file_preparing');
       }
 
       uploadId = await uploaderChunks(fichier.file, (actuel, total) => {
         if (asst && asst.etape) {
-          asst.etape.textContent = `⏳ Envoi du fichier : ${actuel}/${total} chunks`;
+          asst.etape.textContent = '⏳ ' + t('chat.file_upload', { actuel: actuel, total: total });
         }
       }, signal);
 
       if (asst && asst.etape) {
-        asst.etape.textContent = '⏳ Traitement du fichier...';
+        asst.etape.textContent = '⏳ ' + t('chat.file_processing');
       }
     }
 
     const fd = new FormData();
     fd.append('message', message);
+    fd.append('lang', HermesI18n.locale);
     if (convId) fd.append('conversation_id', String(convId));
     if (reasoning) fd.append('reasoning', reasoning);
     if (amphore) fd.append('amphore_id', amphore);
@@ -1027,6 +1046,7 @@ async function streamChat(convId, message, reasoning, amphore, fichier, signal, 
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify({
       message,
+      lang: HermesI18n.locale,
       conversation_id: convId ? String(convId) : '',
       reasoning: reasoning || '',
       amphore_id: amphore || '',
@@ -1038,7 +1058,7 @@ async function streamChat(convId, message, reasoning, amphore, fichier, signal, 
 
   const res = await fetch('api/chat', { method: 'POST', headers, body, signal });
   if (!res.ok || !(res.headers.get('content-type') || '').includes('text/event-stream')) {
-    let msg = 'Erreur HTTP ' + res.status;
+    let msg = t('toast.http_error', { code: res.status });
     try { const j = await res.json(); if (j.erreur) msg = j.erreur; } catch (e) { /* ignore */ }
     throw new Error(msg);
   }
@@ -1103,7 +1123,7 @@ function onSse(evenement, p) {
         const o = liste[i];
         o.fait = true;
         o.el.querySelector('.spinner').remove();
-        o.el.querySelector('.tool-step').textContent = 'terminé';
+        o.el.querySelector('.tool-step').textContent = t('chat.done');
         // Pour les fichiers générés, afficher le nom du fichier dans l'outil
         try {
           const parsed = JSON.parse(p.resultat);
@@ -1147,7 +1167,7 @@ function onSse(evenement, p) {
 }
 
 function jouerTts(texte) {
-  toast('Synthèse vocale en cours…', 2000);
+  toast(t('toast.tts_in_progress'), 2000);
   fetch('api/tts', {
     method: 'POST',
     credentials: 'include',
@@ -1156,7 +1176,7 @@ function jouerTts(texte) {
   })
     .then((r) => { if (!r.ok) throw new Error('TTS'); return r.blob(); })
     .then((blob) => new Audio(URL.createObjectURL(blob)).play())
-    .catch((e) => toast('Erreur TTS : ' + e.message));
+    .catch((e) => toast(t('toast.tts_error', { msg: e.message })));
 }
 
 // ============================ Dictée vocale ============================
@@ -1186,15 +1206,15 @@ function etatDictee(etat) {
   $('dictation-timer').classList.add('hidden');
   if (etat === 'recording') {
     btn.classList.add('recording');
-    btn.title = 'Arrêter la dictée';
+    btn.title = t('chat.dictation_stop');
     $('dictation-icon').textContent = '⏺';
     $('dictation-timer').classList.remove('hidden');
   } else if (etat === 'transcribing') {
     btn.classList.add('transcribing');
-    btn.title = 'Transcription en cours…';
+    btn.title = t('chat.dictation_transcribing');
     $('dictation-icon').textContent = '⏳';
   } else {
-    btn.title = 'Dictée vocale';
+    btn.title = t('chat.dictation');
     $('dictation-icon').textContent = '🎤';
   }
 }
@@ -1238,7 +1258,7 @@ async function basculerDictee() {
       const blob = new Blob(dicteeChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
       dicteeChunks = [];
       if (blob.size < 1000) {
-        toast('Enregistrement trop court.');
+        toast(t('toast.dictation_too_short'));
         dicteePromesse = Promise.resolve(null);
         return;
       }
@@ -1259,7 +1279,7 @@ async function basculerDictee() {
   } catch (e) {
     libererStreamMicro();
     etatDictee('idle');
-    toast('Impossible d\'accéder au micro : ' + e.message);
+    toast(t('toast.micro_error', { msg: e.message }));
   }
 }
 
@@ -1321,12 +1341,12 @@ function transcrireDictee(blob) {
     .then((res) => {
       const texte = String(res.texte || '').trim();
       if (!texte) {
-        toast('Aucun texte détecté dans l\'enregistrement.');
+        toast(t('toast.no_text'));
       }
       return texte;
     })
     .catch((e) => {
-      toast('Dictée : ' + e.message);
+      toast(t('toast.dictation_error', { msg: e.message }));
       throw e;
     })
     .finally(() => etatDictee('idle'));
@@ -1403,7 +1423,7 @@ async function changerMotDePasse(ev) {
     });
     $('form-password').reset();
     fermerModale('profil');
-    toast(res.message || 'Mot de passe modifié.');
+    toast(res.message || t('toast.password_changed'));
   } catch (e) {
     $('profile-error').textContent = e.message;
     $('profile-error').classList.remove('hidden');
@@ -1426,20 +1446,20 @@ async function chargerUsers() {
     ligne.className = 'admin-row';
     ligne.innerHTML =
       '<span class="name">' + esc(u.username) + '</span>'
-      + (u.is_admin ? '<span class="badge admin">admin</span>' : '')
-      + (u.is_active ? '' : '<span class="badge inactive">inactif</span>')
+      + (u.is_admin ? '<span class="badge admin">' + t('admin.badge_admin') + '</span>' : '')
+      + (u.is_active ? '' : '<span class="badge inactive">' + t('admin.inactive') + '</span>')
       + (u.auth_provider && u.auth_provider !== 'local' ? '<span class="badge">' + esc(u.auth_provider) + '</span>' : '');
     const selAdmin = document.createElement('select');
-    selAdmin.title = 'Statut admin';
-    selAdmin.innerHTML = '<option value="0">user</option><option value="1">admin</option>';
+    selAdmin.title = t('admin.admin_status');
+    selAdmin.innerHTML = '<option value="0">' + t('admin.opt_user') + '</option><option value="1">' + t('admin.opt_admin') + '</option>';
     selAdmin.value = u.is_admin ? '1' : '0';
     selAdmin.addEventListener('change', async () => {
       try { await api('api/users/' + u.id, { method: 'PUT', body: { is_admin: selAdmin.value === '1' } }); chargerUsers(); }
       catch (e) { toast(e.message); }
     });
     const selActif = document.createElement('select');
-    selActif.title = 'Actif';
-    selActif.innerHTML = '<option value="1">actif</option><option value="0">désactivé</option>';
+    selActif.title = t('admin.active');
+    selActif.innerHTML = '<option value="1">' + t('admin.active') + '</option><option value="0">' + t('admin.disabled') + '</option>';
     selActif.value = u.is_active ? '1' : '0';
     selActif.addEventListener('change', async () => {
       try { await api('api/users/' + u.id, { method: 'PUT', body: { is_active: selActif.value === '1' } }); chargerUsers(); }
@@ -1447,11 +1467,11 @@ async function chargerUsers() {
     });
     const btnMdp = document.createElement('button');
     btnMdp.className = 'btn btn-tiny';
-    btnMdp.textContent = 'Réinitialiser MD';
+    btnMdp.textContent = t('admin.reset_password');
     btnMdp.addEventListener('click', async () => {
-      const mdp = prompt('Nouveau mot de passe pour ' + u.username + ' :');
+      const mdp = prompt(t('admin.new_password', { user: u.username }));
       if (!mdp) return;
-      try { await api('api/users/' + u.id, { method: 'PUT', body: { password: mdp } }); toast('Mot de passe réinitialisé.'); }
+      try { await api('api/users/' + u.id, { method: 'PUT', body: { password: mdp } }); toast(t('toast.password_reset')); }
       catch (e) { toast(e.message); }
     });
     ligne.appendChild(selAdmin);
@@ -1481,7 +1501,7 @@ async function chargerAmphoresAdmin() {
   // L'admin gère les amphores GLOBALES (les perso restent chez chaque user).
   const globales = amp.filter((a) => a.niveau === 'global');
   if (!globales.length) {
-    liste.innerHTML = '<p class="admin-empty">Aucune amphore globale.</p>';
+    liste.innerHTML = '<p class="admin-empty">' + t('admin.no_global_amphores') + '</p>';
     return;
   }
   for (const a of globales) {
@@ -1490,13 +1510,13 @@ async function chargerAmphoresAdmin() {
     ligne.innerHTML = '<span class="name">' + esc(a.nom) + '</span>';
     const btnEditer = document.createElement('button');
     btnEditer.className = 'btn btn-tiny';
-    btnEditer.textContent = 'Éditer';
+    btnEditer.textContent = t('admin.edit');
     btnEditer.addEventListener('click', () => ouvrirModaleAmphore(a));
     const btnSuppr = document.createElement('button');
     btnSuppr.className = 'btn btn-tiny';
     btnSuppr.textContent = '🗑';
     btnSuppr.addEventListener('click', async () => {
-      if (!confirm('Supprimer l\'amphore globale « ' + a.nom + ' » ?')) return;
+      if (!confirm(t('admin.delete_global_amphore', { nom: a.nom }))) return;
       try { await api('api/amphores/' + a.id, { method: 'DELETE' }); chargerAmphoresAdmin(); chargerAmphores(); }
       catch (e) { toast(e.message); }
     });
@@ -1563,7 +1583,7 @@ function lierEvenements() {
     reasoningNiveau = item.dataset.level;
     $('reasoning-menu').classList.add('hidden');
     majMenuRais();
-    const labels = { none: 'Aucun', minimal: 'Minimal', low: 'Faible', medium: 'Moyen', high: 'Élevé', xhigh: 'Très élevé', user: 'Utilisateur', '': 'Par défaut' };
+    const labels = labelsRaisonnement();
     $('reasoning-label').textContent = labels[reasoningNiveau] || reasoningNiveau;
   });
   document.addEventListener('click', (e) => {
@@ -1616,6 +1636,48 @@ function lierEvenements() {
       if (o.dataset.adminTab === 'users') chargerUsers();
       if (o.dataset.adminTab === 'amphores') chargerAmphoresAdmin();
     }));
+
+  // Langue : valeur initiale + changement → setLocale (mémorise, re-traduit
+  // le statique, émet hermes:langchange pour le contenu dynamique).
+  const selectLangue = $('select-langue');
+  selectLangue.value = HermesI18n.locale;
+  selectLangue.addEventListener('change', () => HermesI18n.setLocale(selectLangue.value));
+
+  document.addEventListener('hermes:langchange', () => {
+    // Contenu dynamique (re-rendu avec la nouvelle locale).
+    rendreUser();
+    mettreAJourIndicateurEphemere();
+    if (CONFIG.amphores_mode === 'user' || CONFIG.amphores_mode === 'all') {
+      rendreSelectAmphore();
+      majBoutonSupprAmphore();
+    }
+    rendreConvListe();
+    majMenuRais();
+    basculerBoutonArret(enCours);
+    const btnDict = $('btn-dictation');
+    etatDictee(btnDict.classList.contains('transcribing') ? 'transcribing'
+      : btnDict.classList.contains('recording') ? 'recording' : 'idle');
+    // État vide du chat (re-rendu dynamiquement, sans data-i18n).
+    const vide = $('conv-empty');
+    if (vide) vide.querySelector('p').textContent = t('chat.empty');
+    // Écran de connexion : sous-titre (le reste est traduit par le runtime).
+    if (!$('login-screen').classList.contains('hidden')) {
+      $('login-subtitle').textContent = (CONFIG.auth_mode === 'userpass' && CONFIG.register_enabled)
+        ? t('login.register_subtitle') : t('login.login_subtitle');
+    }
+    // Modales ouvertes.
+    if (!$('modal-admin').classList.contains('hidden')) {
+      chargerUsers();
+      chargerAmphoresAdmin();
+    }
+    if (!$('modal-config').classList.contains('hidden') && configData) {
+      rendreConfigUnifiee();
+    }
+    // Modale amphore ouverte : titre dynamique (nouvelle / édition).
+    if (!$('modal-amphore').classList.contains('hidden')) {
+      $('modal-amphore-title').textContent = titreModaleAmphore();
+    }
+  });
 }
 
 function autoResize() {
@@ -1631,7 +1693,7 @@ let configOngletActif = null;
 function ouvrirModaleConfig() {
   configData = null;
   configOngletActif = null;
-  $('config-panel').innerHTML = '<em>Chargement…</em>';
+  $('config-panel').innerHTML = '<em>' + t('config.loading') + '</em>';
   ouvrirModale('config');
   chargerConfig();
 }
@@ -1641,7 +1703,7 @@ async function chargerConfig() {
     configData = await api('api/admin/config');
     rendreConfigUnifiee();
   } catch (e) {
-    $('config-panel').innerHTML = '<span style="color:var(--erreur)">Erreur chargement config.</span>';
+    $('config-panel').innerHTML = '<span style="color:var(--erreur)">' + t('config.load_error') + '</span>';
   }
 }
 
@@ -1658,7 +1720,7 @@ function rendreConfigUnifiee() {
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {
       const p = document.createElement('p');
       p.className = 'modal-info';
-      p.textContent = 'Section non structurée.';
+      p.textContent = t('config.unstructured_section');
       cont.appendChild(p);
       return;
     }
@@ -1681,7 +1743,7 @@ function rendreConfigUnifiee() {
         vrai.id = 'config-' + sec + '-' + cle + '-vrai';
         vrai.checked = valeur === true || valeur === 'true';
         const lblVrai = document.createElement('span');
-        lblVrai.textContent = 'Oui';
+        lblVrai.textContent = t('config.yes');
         const faux = document.createElement('input');
         faux.type = 'radio';
         faux.name = 'config-' + sec + '-' + cle;
@@ -1689,7 +1751,7 @@ function rendreConfigUnifiee() {
         faux.id = 'config-' + sec + '-' + cle + '-faux';
         faux.checked = valeur === false || valeur === 'false';
         const lblFaux = document.createElement('span');
-        lblFaux.textContent = 'Non';
+        lblFaux.textContent = t('config.no');
         radioGroupe.appendChild(vrai);
         radioGroupe.appendChild(lblVrai);
         radioGroupe.appendChild(faux);
@@ -1710,7 +1772,7 @@ function rendreConfigUnifiee() {
           options.forEach(opt => {
             const optionEl = document.createElement('option');
             optionEl.value = opt;
-            optionEl.textContent = opt === '' ? '— vide —' : opt;
+            optionEl.textContent = opt === '' ? t('config.empty') : opt;
             optionEl.selected = String(opt) === String(valeur);
             select.appendChild(optionEl);
           });
@@ -1759,7 +1821,7 @@ function rendreConfigUnifiee() {
 $('btn-config-save').addEventListener('click', async () => {
   const btn = $('btn-config-save');
   btn.disabled = true;
-  btn.textContent = 'Sauvegarde…';
+  btn.textContent = t('config.saving');
   try {
     const nouvelleConfig = JSON.parse(JSON.stringify(configData));
     for (const section of Object.keys(nouvelleConfig)) {
@@ -1787,15 +1849,28 @@ $('btn-config-save').addEventListener('click', async () => {
       }
     }
     await api('api/admin/config', { method: 'POST', body: { config: nouvelleConfig } });
-    toast('Config sauvegardée.');
+    toast(t('toast.config_saved'));
     fermerModale('config');
   } catch (e) {
-    toast('Erreur sauvegarde : ' + e.message);
+    toast(t('toast.config_error', { msg: e.message }));
   }
   btn.disabled = false;
-  btn.textContent = 'Sauvegarder';
+  btn.textContent = t('config.save');
 });
 
 // ============================ Démarrage ============================
-lierEvenements();
-init();
+// L'app démarre une fois le dictionnaire de la locale courante chargé
+// (fr : statique, immédiat ; en/ru : injecté dynamiquement dans <head>).
+// Le DOM est prêt ici (hermes.js est chargé en fin de <body>).
+function demarrer() {
+  lierEvenements();
+  init();
+}
+HermesI18n.ready(demarrer);
+(function attendreDict() {
+  if (HermesI18n.dictionnaireCharge()) {
+    HermesI18n.marquerPret();
+    return;
+  }
+  setTimeout(attendreDict, 10);
+})();

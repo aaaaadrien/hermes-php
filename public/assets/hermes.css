@@ -397,6 +397,21 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#select-langue {
+  margin-left: auto;
+  padding: 2px 4px;
+  border: 1px solid var(--bordure);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--texte);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+#select-langue:focus {
+  outline: 2px solid var(--primaire);
+  outline-offset: -1px;
+}
 
 .ephemeral-banner {
   color: var(--danger);

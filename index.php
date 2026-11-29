@@ -19,6 +19,7 @@ use Hermes\Database;
 use Hermes\Amphores;
 use Hermes\Conversations;
 use Hermes\Llm;
+use Hermes\Lang;
 use Hermes\RequestAbortedException;
 use Hermes\RateLimiter;
 use Hermes\Upload;
@@ -113,7 +114,7 @@ function adminUserRequired(Config $conf): array
 {
     $u = userIfRequired($conf);
     if ($u === null || !$u['is_admin']) {
-        json_err('Réservé aux administrateurs.', 403);
+        json_err(Lang::t('api.admin_only'), 403);
     }
     return $u;
 }
@@ -207,7 +208,7 @@ function routeLogin(Config $conf, array $in): never
 {
     $user = Auth::verifyCredentials((string) ($in['username'] ?? ''), (string) ($in['password'] ?? ''));
     if ($user === null) {
-        json_err('Identifiants invalides.', 401);
+        json_err(Lang::t('auth.invalid_credentials'), 401);
     }
     $token = Auth::createSession($user['id']);
     Auth::setCookie($token);
@@ -217,7 +218,7 @@ function routeLogin(Config $conf, array $in): never
 function routeRegister(Config $conf, array $in): never
 {
     if (!$conf->getbool('auth', 'register', false)) {
-        json_err('La création de compte est désactivée.', 403);
+        json_err(Lang::t('auth.registration_disabled'), 403);
     }
     [$ok, $msg] = Auth::createAccount((string) ($in['username'] ?? ''), (string) ($in['password'] ?? ''));
     if (!$ok) {
@@ -249,7 +250,7 @@ function routePassword(Config $conf, array $in): never
 {
     $u = userIfRequired($conf);
     if ($u === null) {
-        json_err('Non authentifié.', 401);
+        json_err(Lang::t('api.not_authenticated'), 401);
     }
     [$ok, $msg] = Auth::changePassword(
         $u['id'],
@@ -266,7 +267,7 @@ function routeProfile(Config $conf, array $in): never
 {
     $u = userIfRequired($conf);
     if ($u === null) {
-        json_err('Non authentifié.', 401);
+        json_err(Lang::t('api.not_authenticated'), 401);
     }
     $sets = [];
     $params = [];
@@ -276,7 +277,7 @@ function routeProfile(Config $conf, array $in): never
         $params[] = $theme;
     }
     if (empty($sets)) {
-        json_err('Aucune donnée à mettre à jour.', 400);
+        json_err(Lang::t('api.no_data'), 400);
     }
     $params[] = $u['id'];
     Database::query('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = ?', $params, 'exec');
@@ -286,11 +287,11 @@ function routeProfile(Config $conf, array $in): never
 function routeOidcStart(Config $conf): never
 {
     if (!Oidc::isActive($conf)) {
-        json_err('OIDC désactivé.', 400);
+        json_err(Lang::t('oidc.disabled'), 400);
     }
     $url = Oidc::buildAuthorizationUrl($conf);
     if ($url === null) {
-        json_err("Impossible de construire l'URL d'autorisation OIDC.", 500);
+        json_err(Lang::t('oidc.authorization_url_failed'), 500);
     }
     header('Location: ' . $url);
     exit;
@@ -299,6 +300,8 @@ function routeOidcStart(Config $conf): never
 /** OIDC callback (outside /api): exchanges the code, creates the session, redirects. */
 function routeOidcCallback(Config $conf, string $base): never
 {
+    // Locale for the error messages (no session yet: header only).
+    Lang::detect($_GET['lang'] ?? '', $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
     $code = isset($_GET['code']) ? (string) $_GET['code'] : null;
     $state = isset($_GET['state']) ? (string) $_GET['state'] : null;
     try {
@@ -365,7 +368,7 @@ function routeConfigAdminGet(Config $conf): never
 {
     $configPath = __DIR__ . '/data/config.php';
     if (!is_file($configPath)) {
-        json_err('Fichier de configuration introuvable.', 404);
+        json_err(Lang::t('config.file_not_found'), 404);
     }
     $config = include $configPath;
     json_out($config);
@@ -384,7 +387,7 @@ function routeConfigAdminSave(array $in): never
     // Validation: check that it is an array
     $newConfig = $in['config'] ?? null;
     if (!is_array($newConfig)) {
-        json_err('Config invalide.', 400);
+        json_err(Lang::t('config.invalid'), 400);
     }
 
     // Generate the PHP
@@ -404,20 +407,20 @@ function routeConfigAdminSave(array $in): never
         error_log('Config save error: ' . $e->getMessage() . ' | Test file: ' . $debug);
         @unlink($testFile);
         @unlink($backupPath);
-        json_err('Syntaxe PHP invalide : ' . $e->getMessage(), 400);
+        json_err(Lang::t('config.invalid_php_syntax', ['msg' => $e->getMessage()]), 400);
     }
     @unlink($testFile);
 
     // Atomic write
     $tempFile = $configPath . '.tmp';
     if (file_put_contents($tempFile, $contenu) === false) {
-        json_err('Impossible d\'écrire le fichier.', 500);
+        json_err(Lang::t('config.write_failed'), 500);
     }
     if (!rename($tempFile, $configPath)) {
-        json_err('Erreur lors de la sauvegarde.', 500);
+        json_err(Lang::t('config.save_failed'), 500);
     }
 
-    json_out(['ok' => true, 'message' => 'Config sauvegardée.']);
+    json_out(['ok' => true, 'message' => Lang::t('config.saved')]);
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +440,7 @@ function routeConversationsCreate(Config $conf, ?array $user, array $in): never
     if ($user === null) {
         json_out(['id' => 0]);
     }
-    $id = Conversations::create($user['id'], 'Nouvelle conversation', (string) ($in['amphore_id'] ?? ''));
+    $id = Conversations::create($user['id'], Lang::t('conv.new'), (string) ($in['amphore_id'] ?? ''));
     json_out(['id' => $id]);
 }
 
@@ -448,7 +451,7 @@ function routeConversationsLoad(Config $conf, ?array $user, int $id): never
     }
     $conv = Conversations::load($id, $user['id']);
     if ($conv === null) {
-        json_err('Conversation introuvable.', 404);
+        json_err(Lang::t('conv.not_found'), 404);
     }
     json_out($conv);
 }
@@ -524,7 +527,7 @@ function routeAmphoresCreate(Config $conf, ?array $user, array $in): never
         json_out(['id' => $id]);
     }
     if ($user === null) {
-        json_err('Non authentifié.', 401);
+        json_err(Lang::t('api.not_authenticated'), 401);
     }
     $id = Amphores::create(
         (string) ($in['nom'] ?? ''),
@@ -542,7 +545,7 @@ function routeAmphoresUpdate(Config $conf, string $id, array $in): never
     // any amphora (global or personal).
     $u = userIfRequired($conf);
     if ($u === null) {
-        json_err('Non authentifié.', 401);
+        json_err(Lang::t('api.not_authenticated'), 401);
     }
     [$ok, $msg] = Amphores::update(
         $id,
@@ -564,7 +567,7 @@ function routeAmphoresDelete(Config $conf, string $id): never
     // any amphora (global or personal).
     $u = userIfRequired($conf);
     if ($u === null) {
-        json_err('Non authentifié.', 401);
+        json_err(Lang::t('api.not_authenticated'), 401);
     }
     [$ok, $msg] = Amphores::delete($id, $u['id'], $u['is_admin']);
     if (!$ok) {
@@ -627,12 +630,12 @@ function routeTts(Config $conf, array $in): never
     $text = (string) ($in['texte'] ?? '');
     $msgId = (int) ($in['message_id'] ?? 0);
     if (trim($text) === '') {
-        json_err('Texte vide.', 400);
+        json_err(Lang::t('tts.empty_text'), 400);
     }
     try {
         [$data, $mime] = Tools::generateTts($text, $conf);
     } catch (\Throwable $e) {
-        json_err('Erreur TTS : ' . $e->getMessage(), 502);
+        json_err(Lang::t('tts.error', ['msg' => $e->getMessage()]), 502);
     }
     if ($msgId > 0) {
         $audioB64 = base64_encode($data);
@@ -667,39 +670,39 @@ function routeDictation(Config $conf): never
     // tools.enable_transcrire_audio tool stays independent (transcription of
     // audio/video files attached to the conversation).
     if (!$conf->getbool('whisper', 'dictation', true)) {
-        json_err('La dictée vocale est désactivée dans la configuration.', 403);
+        json_err(Lang::t('dictation.disabled'), 403);
     }
 
     if (empty($_FILES['fichier']) || ($_FILES['fichier']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         $codeErreur = (int) ($_FILES['fichier']['error'] ?? UPLOAD_ERR_NO_FILE);
         if (in_array($codeErreur, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
-            json_err('Enregistrement trop volumineux (limite d\'upload du serveur PHP atteinte).', 413);
+            json_err(Lang::t('dictation.too_large_upload_limit'), 413);
         }
-        json_err('Enregistrement audio manquant.', 400);
+        json_err(Lang::t('dictation.missing'), 400);
     }
     $f = $_FILES['fichier'];
     $taille = (int) ($f['size'] ?? 0);
     if ($taille <= 0) {
-        json_err('Enregistrement vide.', 400);
+        json_err(Lang::t('dictation.empty'), 400);
     }
     // 25 MB: a 5 min recording weighs ~1 MB in Opus, the margin is
     // there to block abnormal uploads.
     $maxTaille = 25 * 1024 * 1024;
     if ($taille > $maxTaille) {
-        json_err('Enregistrement trop volumineux (25 Mo maximum).', 413);
+        json_err(Lang::t('dictation.too_large'), 413);
     }
     $tmpName = (string) ($f['tmp_name'] ?? '');
     if ($tmpName === '' || !is_file($tmpName)) {
-        json_err('Fichier temporaire introuvable.', 500);
+        json_err(Lang::t('dictation.temp_file_not_found'), 500);
     }
     // Maximum duration: 10 min (the client stops at 5 min).
     if (Tools::fileDurationSeconds($tmpName) > 600) {
-        json_err('Enregistrement trop long (10 minutes maximum).', 413);
+        json_err(Lang::t('dictation.too_long'), 413);
     }
 
     $donnees = @file_get_contents($tmpName);
     if ($donnees === false || $donnees === '') {
-        json_err('Impossible de lire l\'enregistrement.', 500);
+        json_err(Lang::t('dictation.read_failed'), 500);
     }
     $nom = (string) ($f['name'] ?? '') ?: 'enregistrement.webm';
 
@@ -785,18 +788,18 @@ function detectToolChoiceFichier(string $prompt, array $nomsOutils): ?array
 
 /**
  * Reads the chat request (JSON or multipart if an attached file or chunked upload).
- * @return array{message:string, conversation_id:string, reasoning:string, amphore_id:string, ephemeral:bool, fichier:?array{contenu:string,nom:string,mime:string}, upload_id:string, demande_id:string}
+ * @return array{message:string, conversation_id:string, reasoning:string, amphore_id:string, ephemeral:bool, fichier:?array{contenu:string,nom:string,mime:string}, upload_id:string, demande_id:string, lang:string}
  */
 /** Human-readable message for a PHP upload error code. */
 function messageErreurUpload(int $err): string
 {
     return match ($err) {
         UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE =>
-            'Fichier trop volumineux (limite serveur : ' . ini_get('upload_max_filesize') . '). Réduisez la taille du fichier.',
+            Lang::t('upload.file_too_large', ['max' => (string) ini_get('upload_max_filesize')]),
         UPLOAD_ERR_PARTIAL =>
-            'Upload interrompu : le fichier a été transféré partiellement. Réessayez.',
+            Lang::t('upload.interrupted'),
         default =>
-            'Erreur serveur lors de la réception du fichier (code ' . $err . '). Réessayez.',
+            Lang::t('upload.receive_error', ['err' => (string) $err]),
     };
 }
 
@@ -807,6 +810,11 @@ function readChatRequest(): array
         $fichier = null;
         $fichierErreur = '';
         $uploadId = (string) ($_POST['upload_id'] ?? '');
+        $lang = (string) ($_POST['lang'] ?? '');
+        if ($lang !== '') {
+            // Explicit body parameter wins over the route-level detection.
+            Lang::detect($lang, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+        }
         if (!empty($_FILES['fichier'])) {
             $errUpload = (int) ($_FILES['fichier']['error'] ?? UPLOAD_ERR_NO_FILE);
             if ($errUpload === UPLOAD_ERR_OK) {
@@ -831,9 +839,15 @@ function readChatRequest(): array
             'fichier_erreur' => $fichierErreur,
             'upload_id' => $uploadId,
             'demande_id' => (string) ($_POST['demande_id'] ?? ''),
+            'lang' => $lang,
         ];
     }
     $d = readJson();
+    $lang = (string) ($d['lang'] ?? '');
+    if ($lang !== '') {
+        // Explicit body parameter wins over the route-level detection.
+        Lang::detect($lang, $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+    }
     return [
         'message' => (string) ($d['message'] ?? ''),
         'conversation_id' => (string) ($d['conversation_id'] ?? ''),
@@ -845,6 +859,7 @@ function readChatRequest(): array
         'fichier_erreur' => '',
         'upload_id' => (string) ($d['upload_id'] ?? ''),
         'demande_id' => (string) ($d['demande_id'] ?? ''),
+        'lang' => $lang,
     ];
 }
 
@@ -858,7 +873,7 @@ function routeChat(Config $conf, ?array $user): void
     $req = readChatRequest();
     $message = trim($req['message']);
     if ($message === '') {
-        json_err('Message vide.', 400);
+        json_err(Lang::t('chat.empty_message'), 400);
     }
     if ($req['fichier_erreur'] !== '') {
         json_err($req['fichier_erreur'], 400);
@@ -894,7 +909,7 @@ function routeChat(Config $conf, ?array $user): void
             if ($demande > 0) {
                 $existant = Conversations::load($demande, $userId);
                 if ($existant === null) {
-                    sseSend('erreur', ['message' => 'Conversation introuvable.']);
+                    sseSend('erreur', ['message' => Lang::t('conv.not_found')]);
                     return;
                 }
                 if ($req['amphore_id'] !== '') {
@@ -902,7 +917,7 @@ function routeChat(Config $conf, ?array $user): void
                 }
                 $convId = $demande;
             } else {
-                $convId = Conversations::create($userId, 'Nouvelle conversation', $req['amphore_id']);
+                $convId = Conversations::create($userId, Lang::t('conv.new'), $req['amphore_id']);
             }
             sseSend('conversation', ['id' => $convId]);
         }
@@ -926,7 +941,7 @@ function routeChat(Config $conf, ?array $user): void
             $uploadIdToClean = $req['upload_id'];
             $assembly = UploadChunks::reassemble($uploadIdToClean);
             if ($assembly['status'] !== 'ok') {
-                sseSend('erreur', ['message' => $assembly['message'] ?? 'Erreur d\'assemblage du fichier.']);
+                sseSend('erreur', ['message' => $assembly['message'] ?? Lang::t('upload.assembly_failed')]);
                 return;
             }
             $fileInfo = Upload::extractFromFile($assembly['chemin'], $assembly['nom'], $assembly['mime'] ?? 'application/octet-stream');
@@ -982,11 +997,11 @@ function routeChat(Config $conf, ?array $user): void
                 try {
                     $aiMessage = $llm->completion($llmMessages, $outils, 'auto', $userLevel);
                 } catch (\Throwable $e2) {
-                    sseSend('erreur', ['message' => 'Erreur de connexion au LLM : ' . $e2->getMessage()]);
+                    sseSend('erreur', ['message' => Lang::t('chat.llm_error', ['msg' => $e2->getMessage()])]);
                     return;
                 }
             } else {
-                sseSend('erreur', ['message' => 'Erreur de connexion au LLM : ' . $e->getMessage()]);
+                sseSend('erreur', ['message' => Lang::t('chat.llm_error', ['msg' => $e->getMessage()])]);
                 return;
             }
         }
@@ -1004,7 +1019,7 @@ function routeChat(Config $conf, ?array $user): void
                     // Stop control point (a tool already in progress cannot
                     // be interrupted: the stop takes effect here).
                     if (demandeArretee($idDemande)) {
-                        throw new RequestAbortedException('Génération arrêtée par l\'utilisateur.');
+                        throw new RequestAbortedException(Lang::t('chat.stopped'));
                     }
                     $toolName = (string) ($call['function']['name'] ?? '');
                     $decodedArgs = json_decode((string) ($call['function']['arguments'] ?? '{}'), true);
@@ -1016,7 +1031,7 @@ function routeChat(Config $conf, ?array $user): void
                     try {
                         $toolResult = Tools::executeTool($toolName, $args, $conf, $activeAudio, $userId, (string) $convId);
                     } catch (\Throwable $e) {
-                        $toolResult = '⚠️ Erreur de l\'outil « ' . $toolName . ' » : ' . $e->getMessage();
+                        $toolResult = Lang::t('tool.error', ['nom' => $toolName, 'msg' => $e->getMessage()]);
                     }
 
                     $toolResultLlm = $toolResult;
@@ -1029,15 +1044,16 @@ function routeChat(Config $conf, ?array $user): void
                                 'nom' => (string) ($parsed['nom'] ?? ''),
                                 'url' => (string) ($parsed['telechargement_url'] ?? ''),
                             ];
-                            $toolResultLlm = '✅ Fichier `' . ($parsed['nom'] ?? '') . '` généré avec succès '
-                                . 'au format ' . strtoupper((string) ($parsed['format'] ?? '')) . '.';
+                            $toolResultLlm = Lang::t('chat.file_generated', [
+                                'nom' => (string) ($parsed['nom'] ?? ''),
+                                'fmt' => strtoupper((string) ($parsed['format'] ?? '')),
+                            ]);
                         }
                     } elseif ($toolName === 'generateImage') {
                         $parsed = json_decode($toolResult, true);
                         if (is_array($parsed) && !empty($parsed['__image_generee__'])) {
                             $responseParts[] = $parsed + ['type' => 'image'];
-                            $toolResultLlm = '✅ Image `' . ($parsed['nom'] ?? '') . '` générée avec succès '
-                                . 'et affichée à l\'utilisateur juste après cette réponse.';
+                            $toolResultLlm = Lang::t('chat.image_generated', ['nom' => (string) ($parsed['nom'] ?? '')]);
                         }
                     }
 
@@ -1060,9 +1076,9 @@ function routeChat(Config $conf, ?array $user): void
             // the model a chance to call generateFile with the round 1 results.
             if ($demandeFichier && $fichiersGenere === []) {
                 if (demandeArretee($idDemande)) {
-                    throw new RequestAbortedException('Génération arrêtée par l\'utilisateur.');
+                    throw new RequestAbortedException(Lang::t('chat.stopped'));
                 }
-                sseSend('etape', ['texte' => 'Génération du fichier...']);
+                sseSend('etape', ['texte' => Lang::t('chat.step_generation_file')]);
                 try {
                     $aiMessageTour2 = $llm->completion($llmMessages, $outils, 'auto', $userLevel);
                 } catch (RequestAbortedException $e) {
@@ -1083,9 +1099,9 @@ function routeChat(Config $conf, ?array $user): void
 
             // --- Final synthesis (non-streaming, like the original) ---
             if (demandeArretee($idDemande)) {
-                throw new RequestAbortedException('Génération arrêtée par l\'utilisateur.');
+                throw new RequestAbortedException(Lang::t('chat.stopped'));
             }
-            sseSend('etape', ['texte' => 'Rédaction de la réponse...']);
+            sseSend('etape', ['texte' => Lang::t('chat.step_writing')]);
             try {
                 $final = $llm->completion($llmMessages, null, null, $userLevel);
                 $finalText = (string) ($final['content']
@@ -1093,7 +1109,7 @@ function routeChat(Config $conf, ?array $user): void
             } catch (RequestAbortedException $e) {
                 throw $e;
             } catch (\Throwable $e) {
-                $finalText = 'Erreur lors de la synthèse : ' . $e->getMessage();
+                $finalText = Lang::t('chat.synthesis_error', ['msg' => $e->getMessage()]);
             }
 
             // Anti-hallucination: some models (Qwen...) emit a
@@ -1101,10 +1117,7 @@ function routeChat(Config $conf, ?array $user): void
             if (str_contains($finalText, $tagOuverture)) {
                 $messagesRetry = $llmMessages + [[
                     'role' => 'system',
-                    'content' => 'Rappel : les outils nécessaires ont déjà été exécutés et leurs résultats '
-                        . 'sont disponibles ci-dessus (messages de rôle "tool"). N\'appelle plus aucun '
-                        . 'outil et ne génère surtout pas de balise tool_call. Réponds uniquement '
-                        . 'en langage naturel, en te basant sur les résultats déjà obtenus.',
+                    'content' => Lang::t('chat.anti_hallucination_reminder'),
                 ]];
                 try {
                     $retryResult = $llm->completion($messagesRetry, null, null, $userLevel);
@@ -1119,7 +1132,7 @@ function routeChat(Config $conf, ?array $user): void
                         if ($finalText === '') {
                             // The model produced nothing: force a simple response
                             $messagesForce = $llmMessages + [
-                                ['role' => 'user', 'content' => 'Merci de confirmer que la tâche a été effectuée avec succès. Réponds en une phrase courte en langage naturel.'],
+                                ['role' => 'user', 'content' => Lang::t('chat.confirm_task')],
                             ];
                             try {
                                 $forceResult = $llm->completion($messagesForce, null, null, $userLevel);
@@ -1129,7 +1142,7 @@ function routeChat(Config $conf, ?array $user): void
                                     $finalText = $forceText;
                                 }
                             } catch (\Throwable $e) {
-                                $finalText = '⚠️ Le modèle n\'a pas réussi à formuler une réponse en langage naturel. (' . $e->getMessage() . ')';
+                                $finalText = Lang::t('chat.model_failed', ['msg' => $e->getMessage()]);
                             }
                         }
                     }
@@ -1138,7 +1151,7 @@ function routeChat(Config $conf, ?array $user): void
                 } catch (\Throwable $e) {
                     $finalText = trim((string) preg_replace('/' . preg_quote($tagOuverture, '/') . '.*?' . preg_quote($tagFermeture, '/') . '/s', '', $finalText));
                     if ($finalText === '') {
-                        $finalText = '⚠️ Le modèle n\'a pas réussi à formuler une réponse en langage naturel. (' . $e->getMessage() . ')';
+                        $finalText = Lang::t('chat.model_failed', ['msg' => $e->getMessage()]);
                     }
                 }
             }
@@ -1161,7 +1174,7 @@ function routeChat(Config $conf, ?array $user): void
                 if ($urlFichier !== '' && !str_contains($finalText, $urlFichier)) {
                     $nomFichier = (string) ($fichierGenere['nom'] ?? 'fichier');
                     $finalText = rtrim($finalText)
-                        . "\n\n📄 **Fichier généré :** [" . $nomFichier . "](" . $urlFichier . ")";
+                        . "\n\n" . Lang::t('chat.file_generated_link', ['nom' => $nomFichier, 'url' => $urlFichier]);
                 }
             }
 
@@ -1180,7 +1193,7 @@ function routeChat(Config $conf, ?array $user): void
             sseSend('fin', ['conversation_id' => $convId, 'texte' => $finalText, 'message_id' => $msgIdAsst, 'duree_ms' => $duration]);
         } else {
             // --- Direct response (streaming) ---
-            sseSend('etape', ['texte' => 'Génération...']);
+            sseSend('etape', ['texte' => Lang::t('chat.step_generation')]);
             $text = '';
             $arrete = false;
             try {
@@ -1192,8 +1205,8 @@ function routeChat(Config $conf, ?array $user): void
                 $text = $e->getPartiel();
                 $arrete = true;
             } catch (\Throwable $e) {
-                sseSend('erreur', ['message' => 'Erreur pendant le streaming : ' . $e->getMessage()]);
-                $text = '*(erreur de génération)*';
+                sseSend('erreur', ['message' => Lang::t('chat.streaming_error', ['msg' => $e->getMessage()])]);
+                $text = Lang::t('chat.generation_error');
             }
             if ($arrete) {
                 // Partial text + marker (identical to the client display).
@@ -1250,12 +1263,12 @@ function routeStop(array $in): never
 {
     $id = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($in['demande_id'] ?? ''));
     if ($id === '') {
-        json_err('Identifiant de requête manquant.', 400);
+        json_err(Lang::t('api.missing_request_id'), 400);
     }
     // Format imposed by the client ('h_' + random base36): everything else
     // is rejected to avoid creating useless orphan files.
     if (!preg_match('/^h_[a-z0-9]{5,30}$/', $id)) {
-        json_err('Identifiant de requête invalide.', 400);
+        json_err(Lang::t('api.invalid_request_id'), 400);
     }
     $fichier = cheminFichierStop($id);
     if (!is_file($fichier)) {
@@ -1278,6 +1291,10 @@ function routeApi(Config $conf, string $methode, string $path): never
     $sousComplet = implode('/', array_slice($parts, 2));
     $in        = ($methode === 'POST' || $methode === 'PUT') ? readJson() : [];
 
+    // Locale for the whole request (explicit `lang` parameter >
+    // Accept-Language header > French fallback).
+    Lang::detect($_POST['lang'] ?? $_GET['lang'] ?? '', $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+
     // Current user WITHOUT forcing authentication (null if anonymous or
     // not connected). The public routes below must stay accessible
     // without a session (otherwise the login page could not load).
@@ -1297,7 +1314,7 @@ function routeApi(Config $conf, string $methode, string $path): never
             $result = RateLimiter::hit("{$ressource}:$ip", $max, $window);
             if (!$result['allowed']) {
                 header('Retry-After: ' . $result['retryAfter']);
-                json_err('Trop de tentatives, veuillez réessayer plus tard.', 429);
+                json_err(Lang::t('api.too_many_attempts'), 429);
             }
         }
     }
@@ -1329,7 +1346,7 @@ function routeApi(Config $conf, string $methode, string $path): never
     // (in none mode, returns null = anonymous and continues)
     $requiredUser = userIfRequired($conf);
     if ($requiredUser === null && authMode($conf) === 'userpass') {
-        json_err('Authentification requise.', 401);
+        json_err(Lang::t('api.auth_required'), 401);
     }
     if ($ressource === 'profile' && $methode === 'PUT') {
         routeProfile($conf, $in);
@@ -1338,7 +1355,7 @@ function routeApi(Config $conf, string $methode, string $path): never
     // --- System config (admin only) ---
     if ($ressource === 'admin' && $sous === 'config') {
         if ($requiredUser === null || !$requiredUser['is_admin']) {
-            json_err('Accès refusé.', 403);
+            json_err(Lang::t('api.forbidden'), 403);
         }
         if ($methode === 'GET') {
             routeConfigAdminGet($conf);
@@ -1439,7 +1456,7 @@ function routeApi(Config $conf, string $methode, string $path): never
         routeDownloadFichier($conf, $sousComplet);
     }
 
-    json_err('Route inconnue : ' . $methode . ' ' . $path, 404);
+    json_err(Lang::t('api.unknown_route', ['methode' => $methode, 'path' => $path]), 404);
 }
 
 // ---------------------------------------------------------------------------
@@ -1460,30 +1477,30 @@ function routeUploadChunk(Config $conf, array $in): never
     $taille = (int) ($_POST['taille'] ?? 0);
 
     if ($uploadId === '' || $index < 0 || $nom === '' || $taille <= 0) {
-        json_err('Paramètres manquants : upload_id, index, nom, taille requis.', 400);
+        json_err(Lang::t('upload.params_missing'), 400);
     }
 
     // Read the raw chunk (the multipart request body)
     $ct = (string) ($_SERVER['CONTENT_TYPE'] ?? '');
     if (stripos($ct, 'multipart/form-data') !== false) {
         if (empty($_FILES['chunk']) || ($_FILES['chunk']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            json_err('Chunk manquant ou erreur d\'upload.', 400);
+            json_err(Lang::t('upload.chunk_missing'), 400);
         }
         $tmpChunk = $_FILES['chunk']['tmp_name'];
         if (!is_string($tmpChunk) || $tmpChunk === '') {
-            json_err('Chunk manquant ou erreur d\'upload.', 400);
+            json_err(Lang::t('upload.chunk_missing'), 400);
         }
         if (!is_file($tmpChunk)) {
-            json_err('Chunk temporaire introuvable.', 500);
+            json_err(Lang::t('upload.chunk_temp_not_found'), 500);
         }
         $fpTmp = fopen($tmpChunk, 'rb');
         if ($fpTmp === false) {
-            json_err('Impossible d\'ouvrir le chunk temporaire.', 500);
+            json_err(Lang::t('upload.chunk_temp_open_failed'), 500);
         }
         $donneesChunk = stream_get_contents($fpTmp);
         if ($donneesChunk === false) {
             fclose($fpTmp);
-            json_err('Impossible de lire le chunk temporaire.', 500);
+            json_err(Lang::t('upload.chunk_read_failed'), 500);
         }
         fclose($fpTmp);
     } else {
@@ -1499,12 +1516,12 @@ function routeUploadAssemble(Config $conf, array $in): never
 {
     $uploadId = (string) ($in['upload_id'] ?? '');
     if ($uploadId === '') {
-        json_err('upload_id requis.', 400);
+        json_err(Lang::t('upload.upload_id_required'), 400);
     }
 
     $resultat = UploadChunks::reassemble($uploadId);
     if ($resultat['status'] !== 'ok') {
-        json_err($resultat['message'] ?? 'Erreur lors de l\'assemblage.', 400);
+        json_err($resultat['message'] ?? Lang::t('upload.assembly_error'), 400);
     }
     json_out($resultat);
 }
@@ -1514,11 +1531,11 @@ function routeUploadClean(Config $conf, array $in): never
 {
     $uploadId = (string) ($in['upload_id'] ?? '');
     if ($uploadId === '') {
-        json_err('upload_id requis.', 400);
+        json_err(Lang::t('upload.upload_id_required'), 400);
     }
 
     UploadChunks::clean($uploadId);
-    json_out(['message' => 'Upload supprimé.']);
+    json_out(['message' => Lang::t('upload.deleted')]);
 }
 
 /** Route: GET /api/fichiers/{idUnique}/{nom} — Serves a generated file with access control. */
@@ -1528,13 +1545,13 @@ function routeDownloadFichier(Config $conf, string $sous): never
     // the URL was generated → to decode before use)
     $parts = explode('/', trim($sous, '/'));
     if (count($parts) < 2) {
-        json_err('URL de fichier invalide.', 400);
+        json_err(Lang::t('file.invalid_url'), 400);
     }
     $idUnique = basename(rawurldecode((string) ($parts[0] ?? '')));
     $nomFichier = basename(rawurldecode((string) ($parts[1] ?? '')));
 
     if ($idUnique === '' || $nomFichier === '') {
-        json_err('URL de fichier invalide.', 400);
+        json_err(Lang::t('file.invalid_url'), 400);
     }
 
     $repertoireGen = __DIR__ . '/data/generated_files';
@@ -1542,34 +1559,34 @@ function routeDownloadFichier(Config $conf, string $sous): never
     $cheminMeta = $cheminFichier . '.meta';
 
     if (!is_file($cheminFichier) || !is_file($cheminMeta)) {
-        json_err('Fichier introuvable.', 404);
+        json_err(Lang::t('file.not_found'), 404);
     }
 
     try {
         // Check authentication
         $user = Auth::currentUser();
         if ($user === null) {
-            json_err('Authentification requise.', 401);
+            json_err(Lang::t('api.auth_required'), 401);
         }
 
         // Check the access metadata
         $meta = json_decode((string) file_get_contents($cheminMeta), true);
         if (!is_array($meta) || empty($meta['user_id']) || empty($meta['conversation_id'])) {
-            json_err('Métadonnées du fichier introuvables.', 403);
+            json_err(Lang::t('file.metadata_not_found'), 403);
         }
 
         // Check that the user is the owner
         if ((int) $meta['user_id'] !== (int) $user['id']) {
-            json_err('Accès refusé : ce fichier ne vous appartient pas.', 403);
+            json_err(Lang::t('file.forbidden'), 403);
         }
 
         // Check that the conversation exists and belongs to the user
         $conv = Conversations::load((int) $meta['conversation_id'], (int) $user['id']);
         if ($conv === null) {
-            json_err('Conversation associée introuvable.', 403);
+            json_err(Lang::t('file.conversation_not_found'), 403);
         }
     } catch (\Throwable $e) {
-        json_err('Erreur lors de la vérification d\'accès : ' . $e->getMessage(), 500);
+        json_err(Lang::t('file.verification_failed', ['msg' => $e->getMessage()]), 500);
     }
 
     // Serve the file

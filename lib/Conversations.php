@@ -24,7 +24,7 @@ class Conversations
      */
     public static function create(int $userId, string $title, string $amphoreId = ''): int
     {
-        $title = trim($title) !== '' ? trim($title) : 'Nouvelle conversation';
+        $title = trim($title) !== '' ? trim($title) : Lang::t('conv.new');
         $now = time();
         $con = Database::pdo();
         $stmt = $con->prepare(
@@ -153,8 +153,8 @@ class Conversations
         $stmt = $con->prepare("DELETE FROM conversations WHERE id = ? AND user_id = ?");
         $stmt->execute([$conversationId, $userId]);
         return $stmt->rowCount() > 0
-            ? [true, 'Conversation supprimée.']
-            : [false, 'Conversation introuvable.'];
+            ? [true, Lang::t('conv.deleted')]
+            : [false, Lang::t('conv.not_found')];
     }
 
     /**
@@ -170,8 +170,8 @@ class Conversations
         );
         $stmt->execute([$amphoreId, time(), $conversationId, $userId]);
         return $stmt->rowCount() > 0
-            ? [true, 'Contexte système mis à jour.']
-            : [false, 'Conversation introuvable.'];
+            ? [true, Lang::t('conv.context_updated')]
+            : [false, Lang::t('conv.not_found')];
     }
 
     public static function changeTitle(int $conversationId, int $userId, string $newTitle): array
@@ -182,7 +182,7 @@ class Conversations
         );
         $stmt->execute([$newTitle, time(), $conversationId, $userId]);
         return $stmt->rowCount() > 0
-            ? [true, 'Conversation renommée.']
-            : [false, 'Conversation introuvable.'];
+            ? [true, Lang::t('conv.renamed')]
+            : [false, Lang::t('conv.not_found')];
     }
 }

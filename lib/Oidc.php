@@ -35,7 +35,7 @@ class Oidc
         $url = rtrim($issuer, '/') . '/.well-known/openid-configuration';
         [, $decoded, ] = Http::request('GET', $url, null, 10);
         if (!is_array($decoded)) {
-            throw new OidcException("Impossible de lire le document de découverte OIDC ($issuer).");
+            throw new OidcException(Lang::t('oidc.discovery_failed', ['issuer' => $issuer]));
         }
         return $decoded;
     }
@@ -105,7 +105,7 @@ class Oidc
     public static function processCallback(Config $conf, ?string $code, ?string $state): array
     {
         if ($code === null || $code === '') {
-            throw new OidcException('Callback OIDC sans code.');
+            throw new OidcException(Lang::t('oidc.missing_code'));
         }
         $issuer = $conf->get('oidc', 'issuer');
         $clientId = $conf->get('oidc', 'client_id');
@@ -113,13 +113,13 @@ class Oidc
         $redirectUri = $conf->get('oidc', 'redirect_uri');
 
         if ($state === null || !self::verifySignedState($state, $clientSecret)) {
-            throw new OidcException('État OIDC invalide ou expiré (lien périmé). Merci de relancer la connexion.');
+            throw new OidcException(Lang::t('oidc.invalid_state'));
         }
 
         try {
             $discovery = self::discover($conf);
         } catch (\Throwable $e) {
-            throw new OidcException("Impossible de contacter le fournisseur d'identité ($issuer) : " . $e->getMessage());
+            throw new OidcException(Lang::t('oidc.provider_unreachable', ['issuer' => $issuer, 'msg' => $e->getMessage()]));
         }
 
         // Exchanges the code for the tokens
@@ -139,10 +139,10 @@ class Oidc
                 ]),
             );
         } catch (\Throwable $e) {
-            throw new OidcException('Échec de l\'échange du code OIDC : ' . $e->getMessage());
+            throw new OidcException(Lang::t('oidc.code_exchange_failed', ['msg' => $e->getMessage()]));
         }
         if (!is_array($decoded) || empty($decoded['id_token'])) {
-            throw new OidcException('Échec de l\'échange du code OIDC (pas de id_token retourné).');
+            throw new OidcException(Lang::t('oidc.code_exchange_no_id_token'));
         }
 
         $claims = self::verifyIdToken(
@@ -154,7 +154,7 @@ class Oidc
 
         $sub = $claims['sub'] ?? null;
         if (!is_string($sub) || $sub === '') {
-            throw new OidcException('id_token sans claim « sub » : connexion impossible.');
+            throw new OidcException(Lang::t('oidc.missing_sub_claim'));
         }
         return $claims;
     }
@@ -173,39 +173,39 @@ class Oidc
     ): array {
         $parts = explode('.', $jwt);
         if (count($parts) !== 3) {
-            throw new OidcException('id_token malformé.');
+            throw new OidcException(Lang::t('oidc.id_token_malformed'));
         }
         [$b64head, $b64pay, $b64sig] = $parts;
 
         $header = self::decodeB64Json($b64head);
         $claims = self::decodeB64Json($b64pay);
         if (!is_array($header) || !is_array($claims)) {
-            throw new OidcException('id_token illisible.');
+            throw new OidcException(Lang::t('oidc.id_token_unreadable'));
         }
         if (($header['alg'] ?? '') !== 'RS256') {
             throw new OidcException(
-                "Algorithme de signature non supporté (attendu RS256, reçu « " . ($header['alg'] ?? '?') . " »)."
+                Lang::t('oidc.algorithm_unsupported', ['alg' => (string) ($header['alg'] ?? '?')])
             );
         }
 
         $signature = self::base64urlDecode($b64sig);
         $key = self::getPublicKey($jwksUri, (string) ($header['kid'] ?? ''));
         if (!self::verifySignature($b64head . '.' . $b64pay, $signature, $key)) {
-            throw new OidcException('Signature de l\'id_token invalide.');
+            throw new OidcException(Lang::t('oidc.invalid_signature'));
         }
 
         if (($claims['iss'] ?? '') !== $expectedIssuer) {
-            throw new OidcException('Émetteur (issuer) de l\'id_token inattendu.');
+            throw new OidcException(Lang::t('oidc.unexpected_issuer'));
         }
         $aud = $claims['aud'] ?? '';
         $audOk = is_array($aud)
             ? in_array($expectedAudience, $aud, true)
             : $aud === $expectedAudience;
         if (!$audOk) {
-            throw new OidcException('Audience (aud) de l\'id_token inattendue.');
+            throw new OidcException(Lang::t('oidc.unexpected_audience'));
         }
         if (isset($claims['exp']) && (int) $claims['exp'] < time()) {
-            throw new OidcException('id_token expiré.');
+            throw new OidcException(Lang::t('oidc.id_token_expired'));
         }
         return $claims;
     }
@@ -214,11 +214,11 @@ class Oidc
     private static function getPublicKey(string $jwksUri, string $kid): \OpenSSLAsymmetricKey
     {
         if ($jwksUri === '') {
-            throw new OidcException('Aucun jwks_uri dans le document de découverte.');
+            throw new OidcException(Lang::t('oidc.missing_jwks_uri'));
         }
         [, $decoded, ] = Http::request('GET', $jwksUri, null, 10);
         if (!is_array($decoded) || !isset($decoded['keys'])) {
-            throw new OidcException('Document JWKS illisible.');
+            throw new OidcException(Lang::t('oidc.jwks_unreadable'));
         }
         foreach ((array) $decoded['keys'] as $jwk) {
             if (is_array($jwk) && ($jwk['kty'] ?? '') === 'RSA' && ($jwk['kid'] ?? '') === $kid) {
@@ -229,7 +229,7 @@ class Oidc
                 }
             }
         }
-        throw new OidcException('Clé publique (kid « ' . $kid . " ») introuvable dans le JWKS.");
+        throw new OidcException(Lang::t('oidc.kid_not_found', ['kid' => $kid]));
     }
 
     /**
@@ -240,7 +240,7 @@ class Oidc
         $mod = self::base64urlDecode($n);
         $exp = self::base64urlDecode($e);
         if ($mod === '' || $exp === '') {
-            throw new OidcException('Paramètres JWK n/e illisibles (n=' . strlen($n) . ' e=' . strlen($e) . ').');
+            throw new OidcException(Lang::t('oidc.jwk_unreadable', ['n' => (string) strlen($n), 'e' => (string) strlen($e)]));
         }
         // Strip leading zeros
         $mod = ltrim($mod, "\x00");
@@ -260,7 +260,7 @@ class Oidc
         $cle = openssl_pkey_get_public($pem);
         if ($cle === false) {
             $err = openssl_error_string();
-            throw new OidcException('Impossible de construire la clé publique JWK : ' . $err);
+            throw new OidcException(Lang::t('oidc.public_key_failed', ['err' => $err]));
         }
         return $cle;
     }

@@ -53,7 +53,7 @@ class DocumentGenerator
             'ods'    => self::generateOds($content),
             'pptx'   => self::generatePptx($content),
             'odp'    => self::generateOdp($content),
-            default  => throw new \InvalidArgumentException("Format non supporté : $format"),
+            default  => throw new \InvalidArgumentException(Lang::t('docgen.format_unsupported', ['format' => $format])),
         };
     }
 
@@ -217,7 +217,7 @@ class DocumentGenerator
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Document');
+        $sheet->setTitle(Lang::t('docgen.sheet_name'));
 
         $maxCols = 1;
         $row = 1;
@@ -479,7 +479,7 @@ class DocumentGenerator
             $sousTitre = $items[0]['texte'];
             $items = array_slice($items, 1);
         }
-        $titre = $def['titre'] !== null && $def['titre'] !== '' ? $def['titre'] : 'Présentation';
+        $titre = $def['titre'] !== null && $def['titre'] !== '' ? $def['titre'] : Lang::t('docgen.presentation_title');
 
         self::ajouterTextBox($slide, 45, 160, 870, 120, [$titre], 34, true, Alignment::HORIZONTAL_CENTER);
         if ($sousTitre !== null) {

@@ -39,10 +39,10 @@ class Tools
     {
         try {
             $geoUrl = 'https://geocoding-api.open-meteo.com/v1/search'
-                . '?name=' . rawurlencode($city) . '&count=1&language=fr&format=json';
+                . '?name=' . rawurlencode($city) . '&count=1&language=' . Lang::locale() . '&format=json';
             [, $geo] = self::get_json($geoUrl, 5);
             if (!is_array($geo) || empty($geo['results'])) {
-                return "Désolé, la ville « $city » est introuvable.";
+                return Lang::t('tools.weather_city_not_found', ['ville' => $city]);
             }
             $lieu = $geo['results'][0];
             $lat = $lieu['latitude'];
@@ -54,50 +54,50 @@ class Tools
                 . '&timezone=auto';
             [, $res] = self::get_json($meteoUrl, 5);
             if (!is_array($res) || empty($res['current'])) {
-                return "⚠️ Impossible de récupérer la météo.";
+                return Lang::t('tools.weather_failed');
             }
             $d = $res['current'];
 
-            $translation = [
-                0 => 'Ciel dégagé ☀️', 1 => 'Principalement dégagé 🌤️',
-                2 => 'Partiellement nuageux ⛅', 3 => 'Couvert ☁️',
-                45 => 'Brouillard 🌫️', 48 => 'Brouillard givrant 🌫️❄️',
-                51 => 'Bruine légère 🌦️', 61 => 'Pluie légère 🌧️',
-                63 => 'Pluie modérée 🌧️', 65 => 'Pluie forte 🌧️💧',
-                71 => 'Chute de neige légère 🌨️', 95 => 'Orage ⛈️',
-            ];
-            $condition = $translation[$d['weather_code']] ?? 'Conditions variables';
+            // open-meteo weather codes (localized; unknown codes fall back).
+            $cleCode = 'tools.weather_code_' . (int) $d['weather_code'];
+            $condition = Lang::existe($cleCode)
+                ? Lang::t($cleCode)
+                : Lang::t('tools.weather_conditions_variable');
             $pays = (string) ($lieu['country'] ?? '');
 
-            return "Météo à {$lieu['name']} ($pays) : $condition\n"
-                . "  🌡 Température : {$d['temperature_2m']}°C\n"
-                . "  💧 Humidité    : {$d['relative_humidity_2m']}%\n"
-                . "  💨 Vent        : {$d['wind_speed_10m']} km/h";
+            return Lang::t('tools.weather_bulletin', [
+                'ville' => (string) $lieu['name'],
+                'pays' => $pays,
+                'condition' => $condition,
+                't' => (string) $d['temperature_2m'],
+                'h' => (string) $d['relative_humidity_2m'],
+                'v' => (string) $d['wind_speed_10m'],
+            ]);
         } catch (\Throwable $e) {
-            return "⚠️ Impossible de récupérer la météo ({$e->getMessage()}).";
+            return Lang::t('tools.weather_failed_detail', ['msg' => $e->getMessage()]);
         }
     }
 
-    /** Wikipedia summary (REST API, French version). */
+    /** Wikipedia summary (REST API, localized version). */
     public static function toolWiki(string $topic): string
     {
-        $url = 'https://fr.wikipedia.org/api/rest_v1/page/summary/' . rawurlencode(str_replace(' ', '_', $topic));
+        $url = 'https://' . Lang::locale() . '.wikipedia.org/api/rest_v1/page/summary/' . rawurlencode(str_replace(' ', '_', $topic));
         try {
             [, $res] = self::get_json($url, 5, ['User-Agent' => 'Linuxtricks/1.0']);
             $text = is_array($res) ? ($res['extract'] ?? '') : '';
             if (!$text) {
-                return "Aucune page Wikipédia trouvée pour « $topic ».";
+                return Lang::t('tools.wiki_page_not_found', ['topic' => $topic]);
             }
             return $text;
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors de la recherche Wikipédia ({$e->getMessage()}).";
+            return Lang::t('tools.wiki_error', ['msg' => $e->getMessage()]);
         }
     }
 
     /** Full content of a Wikipedia page (Action API, plain text). */
     public static function toolWikiFull(string $topic): string
     {
-        $url = 'https://fr.wikipedia.org/w/api.php?' . http_build_query([
+        $url = 'https://' . Lang::locale() . '.wikipedia.org/w/api.php?' . http_build_query([
             'action' => 'query', 'prop' => 'extracts', 'explaintext' => 1,
             'titles' => $topic, 'format' => 'json', 'redirects' => 1,
         ]);
@@ -105,19 +105,19 @@ class Tools
             [, $data] = self::get_json($url, 5, ['User-Agent' => 'Linuxtricks/1.0']);
             $pages = $data['query']['pages'] ?? [];
             if (!is_array($pages) || $pages === []) {
-                return "Aucune page Wikipédia trouvée pour « $topic ».";
+                return Lang::t('tools.wiki_page_not_found', ['topic' => $topic]);
             }
             $page = reset($pages);
             if (!is_array($page) || isset($page['missing'])) {
-                return "Aucune page Wikipédia trouvée pour « $topic ».";
+                return Lang::t('tools.wiki_page_not_found', ['topic' => $topic]);
             }
             $text = $page['extract'] ?? '';
             if (!$text) {
-                return "Le contenu de la page « $topic » est vide.";
+                return Lang::t('tools.wiki_page_empty', ['topic' => $topic]);
             }
             return $text;
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors de la recherche Wikipédia ({$e->getMessage()}).";
+            return Lang::t('tools.wiki_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -129,17 +129,22 @@ class Tools
         try {
             [, $res] = self::get_json("https://open.er-api.com/v6/latest/$de", 5);
             if (!is_array($res) || ($res['result'] ?? '') !== 'success') {
-                return "⚠️ Devise source « $fromCurrency » non reconnue.";
+                return Lang::t('tools.source_currency_unknown', ['devise' => $fromCurrency]);
             }
             $rate = $res['rates'][$vers] ?? null;
             if ($rate === null) {
-                return "⚠️ Devise cible « $toCurrency » non reconnue.";
+                return Lang::t('tools.target_currency_unknown', ['devise' => $toCurrency]);
             }
             $result = $amount * (float) $rate;
-            return "💱 $amount $de = " . number_format($result, 2) . " $vers\n"
-                . "  Taux : 1 $de = " . number_format((float) $rate, 4) . " $vers";
+            return Lang::t('tools.currency_result', [
+                'montant' => (string) $amount,
+                'de' => $de,
+                'resultat' => number_format($result, 2),
+                'vers' => $vers,
+                'taux' => number_format((float) $rate, 4),
+            ]);
         } catch (\Throwable $e) {
-            return "⚠️ Erreur de conversion monétaire ({$e->getMessage()}).";
+            return Lang::t('tools.currency_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -155,18 +160,19 @@ class Tools
             ]);
             $results = self::ddgParser($raw);
             if ($results === []) {
-                return 'Aucun résultat trouvé.';
+                return Lang::t('tools.ddg_no_result');
             }
             $results = array_slice($results, 0, $numResults);
-            $lines = ["**Résultats pour « $query »**\n"];
+            $lines = [Lang::t('tools.ddg_results', ['query' => $query]) . "\n"];
             foreach ($results as $i => $r) {
-                $lines[] = ($i + 1) . ". **" . ($r['titre'] !== '' ? $r['titre'] : 'Sans titre') . "**\n"
-                    . "   URL : {$r['url']}\n"
+                $titre = $r['titre'] !== '' ? $r['titre'] : Lang::t('tools.ddg_no_title');
+                $lines[] = ($i + 1) . ". **" . $titre . "**\n"
+                    . '   ' . Lang::t('tools.ddg_url') . " : {$r['url']}\n"
                     . "   {$r['extrait']}\n";
             }
             return implode("\n", $lines);
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors de la recherche : {$e->getMessage()}";
+            return Lang::t('tools.ddg_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -249,11 +255,11 @@ class Tools
                     break;
                 }
                 if ($hop >= 3) {
-                    throw new \InvalidArgumentException('Trop de redirections (3 maximum).');
+                    throw new \InvalidArgumentException(Lang::t('tools.fetch_too_many_redirects'));
                 }
                 $location = self::headerValue($headers, 'Location');
                 if ($location === '') {
-                    throw new \InvalidArgumentException('Redirection sans en-tête Location.');
+                    throw new \InvalidArgumentException(Lang::t('tools.fetch_redirect_no_location'));
                 }
                 $current = self::resolveUrl($location, $current);
             }
@@ -263,11 +269,11 @@ class Tools
             $text = trim($text);
             if (mb_strlen($text, 'UTF-8') > $maxChars) {
                 $text = mb_substr($text, 0, $maxChars, 'UTF-8')
-                    . "\n\n[… contenu tronqué à $maxChars caractères]";
+                    . "\n\n" . Lang::t('tools.fetch_truncated', ['limite' => (string) $maxChars]);
             }
-            return $text !== '' ? $text : 'Page vide ou contenu non extractible.';
+            return $text !== '' ? $text : Lang::t('tools.fetch_empty_page');
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors du chargement de la page : {$e->getMessage()}";
+            return Lang::t('tools.fetch_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -292,17 +298,17 @@ class Tools
     {
         $parts = parse_url($url);
         if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
-            throw new \InvalidArgumentException('URL invalide : ' . $url);
+            throw new \InvalidArgumentException(Lang::t('ssrf.invalid_url', ['url' => $url]));
         }
         $scheme = strtolower($parts['scheme']);
         if (!in_array($scheme, ['http', 'https'], true)) {
             throw new \InvalidArgumentException(
-                "Protocole non autorisé « {$parts['scheme']} » (http/https uniquement)."
+                Lang::t('ssrf.protocol', ['scheme' => (string) $parts['scheme']])
             );
         }
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
         if ($port !== 80 && $port !== 443) {
-            throw new \InvalidArgumentException("Port non autorisé : $port (80/443 uniquement).");
+            throw new \InvalidArgumentException(Lang::t('ssrf.port', ['port' => (string) $port]));
         }
 
         $host = strtolower($parts['host']);
@@ -336,7 +342,7 @@ class Tools
             }
         }
         if ($ips === []) {
-            throw new \InvalidArgumentException("Impossible de résoudre le nom d'hôte « $host ».");
+            throw new \InvalidArgumentException(Lang::t('ssrf.host_not_found', ['host' => $host]));
         }
         foreach ($ips as $ip) {
             self::assertPublicIp($ip);
@@ -354,7 +360,7 @@ class Tools
     {
         $addr = @inet_pton($ip);
         if ($addr === false) {
-            throw new \InvalidArgumentException("Adresse IP invalide : $ip");
+            throw new \InvalidArgumentException(Lang::t('ssrf.invalid_ip', ['ip' => $ip]));
         }
         // IPv4-mapped IPv6 (::ffff:a.b.c.d): check the IPv4 part.
         if (strlen($addr) === 16
@@ -375,7 +381,7 @@ class Tools
             ];
             foreach ($blocked as [$base, $mask]) {
                 if (($n & $mask) === $base) {
-                    throw new \InvalidArgumentException("Adresse IP non autorisée (réseau privé/interne) : $ip");
+                    throw new \InvalidArgumentException(Lang::t('ssrf.private_ip', ['ip' => $ip]));
                 }
             }
             return;
@@ -383,14 +389,14 @@ class Tools
         // IPv6
         if ($addr === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
             || $addr === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01") {
-            throw new \InvalidArgumentException("Adresse IP non autorisée (réseau privé/interne) : $ip");
+            throw new \InvalidArgumentException(Lang::t('ssrf.private_ip', ['ip' => $ip]));
         }
         $first = ord($addr[0]);
         if (($first & 0xFE) === 0xFC) { // fc00::/7 (unique local)
-            throw new \InvalidArgumentException("Adresse IP non autorisée (réseau privé/interne) : $ip");
+            throw new \InvalidArgumentException(Lang::t('ssrf.private_ip', ['ip' => $ip]));
         }
         if (($first & 0xFF) === 0xFE && (ord($addr[1]) & 0xC0) === 0x80) { // fe80::/10 (link-local)
-            throw new \InvalidArgumentException("Adresse IP non autorisée (réseau privé/interne) : $ip");
+            throw new \InvalidArgumentException(Lang::t('ssrf.private_ip', ['ip' => $ip]));
         }
     }
 
@@ -414,14 +420,14 @@ class Tools
     {
         $location = trim($location);
         if ($location === '') {
-            throw new \InvalidArgumentException('En-tête Location vide.');
+            throw new \InvalidArgumentException(Lang::t('ssrf.empty_location'));
         }
         if (preg_match('#^https?://#i', $location)) {
             return $location;
         }
         $b = parse_url($base);
         if ($b === false || !isset($b['scheme'], $b['host'])) {
-            throw new \InvalidArgumentException('URL de base invalide.');
+            throw new \InvalidArgumentException(Lang::t('ssrf.invalid_base_url'));
         }
         if (str_starts_with($location, '//')) {
             return $b['scheme'] . ':' . $location;
@@ -496,23 +502,18 @@ class Tools
     // Date / time
     // ------------------------------------------------------------------
 
-    /** Local date and time formatted in French. */
+    /** Local date and time, formatted in the current locale. */
     public static function toolDateTime(): string
     {
-        $frDays = [
-            'Monday' => 'lundi', 'Tuesday' => 'mardi', 'Wednesday' => 'mercredi',
-            'Thursday' => 'jeudi', 'Friday' => 'vendredi', 'Saturday' => 'samedi',
-            'Sunday' => 'dimanche',
-        ];
-        $months = [
-            'January' => 'janvier', 'February' => 'février', 'March' => 'mars',
-            'April' => 'avril', 'May' => 'mai', 'June' => 'juin', 'July' => 'juillet',
-            'August' => 'août', 'September' => 'septembre', 'October' => 'octobre',
-            'November' => 'novembre', 'December' => 'décembre',
-        ];
-        $dayName = $frDays[date('l')] ?? date('l');
-        $m = $months[date('F')] ?? date('F');
-        return "Date : $dayName " . date('d') . " $m " . date('Y') . " — Heure : " . date('H:i:s');
+        // date('l')/date('F') always return English names (no intl),
+        // which are the day/month keys themselves (lowercased).
+        return Lang::t('tools.date_format', [
+            'jour' => Lang::t('tools.day.' . strtolower(date('l'))),
+            'jour_num' => date('d'),
+            'mois' => Lang::t('tools.month.' . strtolower(date('F'))),
+            'annee' => date('Y'),
+            'heure' => date('H:i:s'),
+        ]);
     }
 
     // ------------------------------------------------------------------
@@ -529,7 +530,7 @@ class Tools
         $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         $proc = proc_open($cmd, $descriptors, $pipes, null);
         if (!is_resource($proc)) {
-            throw new \RuntimeException('Impossible de lancer le processus.');
+            throw new ProcessStartException(Lang::t('process.start_failed'));
         }
         fclose($pipes[0]);
         stream_set_blocking($pipes[1], false);
@@ -554,7 +555,7 @@ class Tools
                 fclose($pipes[1]);
                 fclose($pipes[2]);
                 proc_close($proc);
-                throw new \RuntimeException("timeout après $timeout s");
+                throw new TimeoutException(Lang::t('process.timeout', ['timeout' => (string) $timeout]));
             }
             usleep(50000);
         }
@@ -577,7 +578,8 @@ class Tools
     /**
      * Extracts the audio track of a video file and converts it to mono 16 kHz
      * (whisper.cpp format) via ffmpeg. Removes silences and speeds it up slightly.
-     * @return array{0:string, 1:string} [donnees_audio, extension]
+     * The audio file is left on disk: the caller owns its cleanup.
+     * @return array{0:string, 1:string} [chemin_fichier_audio, extension]
      */
     private static function extractAudioFfmpeg(
         ?string $donnees = null,
@@ -633,20 +635,17 @@ class Tools
 
             try {
                 [$code, , $stderr] = self::execCommand($cmd, 900);
-            } catch (\Throwable $e) {
-                if ($e->getMessage() === 'timeout après 900 s') {
-                    throw new \RuntimeException('timeout ffmpeg');
-                }
-                throw $e;
+            } catch (TimeoutException) {
+                @unlink($cheminOut);
+                throw new TimeoutException(Lang::t('ffmpeg.timeout'));
             }
             if ($code !== 0) {
+                @unlink($cheminOut);
                 $err = mb_substr($stderr, -500, null, 'UTF-8');
-                throw new \RuntimeException("ffmpeg a échoué : $err");
+                throw new FfmpegException(Lang::t('ffmpeg.failed', ['err' => $err]));
             }
-            $out = (string) file_get_contents($cheminOut);
-            return [$out, $outputFormat];
+            return [$cheminOut, $outputFormat];
         } finally {
-            @unlink($cheminOut);
             if ($tempFile) {
                 @unlink($cheminIn);
             }
@@ -671,7 +670,9 @@ class Tools
 
     /**
      * Transcribes an audio file (or the audio track of a video) via whisper.cpp.
-     * @param string $donnees binary content of the file
+     * @param string $donnees binary content of the file, or the path of an
+     *        existing file (it is then streamed to whisper from disk, so the
+     *        memory footprint stays constant whatever the audio length)
      */
     public static function transcribeAudio(
         string $donnees,
@@ -680,6 +681,7 @@ class Tools
         float $ignoreStart = 0,
         float $ignoreEnd = 0,
     ): string {
+        $fichierTemp = null;
         try {
             $ext = strtolower('.' . (pathinfo($fileName, PATHINFO_EXTENSION) ?: ''));
             // Conversion via ffmpeg if the file is a video, if a partial
@@ -695,12 +697,24 @@ class Tools
                         $donnees, $fileName, $ignoreStart, $ignoreEnd, null, $outputFormat,
                     );
                     $fileName = pathinfo($fileName, PATHINFO_FILENAME) . '.' . $extSortie;
+                    $fichierTemp = $donnees; // converted output: we own it
+                } catch (TimeoutException) {
+                    return Lang::t('transcription.ffmpeg_timeout');
                 } catch (\Throwable $e) {
-                    if ($e->getMessage() === 'timeout après 900 s') {
-                        return "⚠️ Délai d'attente dépassé lors du traitement audio (ffmpeg).";
-                    }
-                    return "⚠️ Erreur lors du traitement audio (ffmpeg) : {$e->getMessage()}";
+                    return Lang::t('transcription.ffmpeg_error', ['msg' => $e->getMessage()]);
                 }
+            }
+
+            // If $donnees is not an existing file path, materialize it into a
+            // temp file: the upload to whisper is then streamed from disk by
+            // cURL (constant memory, even for long audio).
+            if (!is_file($donnees)) {
+                $tmp = tempnam('/var/tmp', 'hermes_whs_');
+                file_put_contents($tmp, $donnees);
+                $suff = strtolower(pathinfo($fileName, PATHINFO_EXTENSION) ?: 'bin');
+                $donnees = $tmp . '.' . $suff;
+                rename($tmp, $donnees);
+                $fichierTemp = $donnees;
             }
 
             $baseUrl = rtrim($conf->get('whisper', 'base_url', 'http://localhost:8081'), '/');
@@ -718,14 +732,13 @@ class Tools
                 [$status, $decode, $raw] = Http::uploadMultipart(
                     $url, $champs, ['nom' => $fileName, 'contenu' => $donnees, 'mime' => $mime, 'fichier' => 'file'], 1200,
                 );
+            } catch (NetworkException) {
+                return Lang::t('transcription.whisper_unreachable');
             } catch (\Throwable $e) {
-                if (str_contains($e->getMessage(), 'Erreur réseau')) {
-                    return "⚠️ Impossible de contacter le serveur whisper.cpp ";
-                }
                 throw $e;
             }
             if ($status >= 400) {
-                return "⚠️ Erreur HTTP du serveur whisper.cpp : HTTP $status";
+                return Lang::t('transcription.whisper_http_error', ['status' => (string) $status]);
             }
 
             $text = '';
@@ -739,9 +752,13 @@ class Tools
                 $text = $raw;
             }
             $text = trim($text);
-            return $text !== '' ? $text : "⚠️ Transcription vide (aucun texte détecté dans l'audio).";
+            return $text !== '' ? $text : Lang::t('transcription.empty');
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors de la transcription audio : {$e->getMessage()}";
+            return Lang::t('transcription.error', ['msg' => $e->getMessage()]);
+        } finally {
+            if ($fichierTemp !== null) {
+                @unlink($fichierTemp);
+            }
         }
     }
 
@@ -797,17 +814,18 @@ class Tools
     ): string {
         $url = trim($url);
         if ($url === '') {
-            return "⚠️ Aucune URL fournie.";
+            return Lang::t('transcription.url_missing');
         }
         if (!self::allowedVideoUrl($url, $conf)) {
             $domains = $conf->get('video_url', 'domaines_autorises', '');
-            return "⚠️ Ce site n'est pas autorisé pour la transcription vidéo. "
-                . "Domaines autorisés : " . ($domains !== '' ? $domains : '(aucun configuré)') . '.';
+            return Lang::t('transcription.site_not_allowed', [
+                'domaines' => $domains !== '' ? $domains : Lang::t('transcription.no_domains'),
+            ]);
         }
 
         $tmpDir = '/var/tmp/hermes_ytdlp_' . bin2hex(random_bytes(6));
         if (!is_dir($tmpDir) && !mkdir($tmpDir, 0775, true)) {
-            return "⚠️ Impossible de créer un dossier temporaire.";
+            return Lang::t('transcription.temp_dir_failed');
         }
         $outputPattern = $tmpDir . '/audio.%(ext)s';
         try {
@@ -815,23 +833,21 @@ class Tools
                 [$code, , $stderr] = self::execCommand([
                     'yt-dlp', '-f', 'bestaudio/best', '-o', $outputPattern, $url,
                 ], 1800);
+            } catch (TimeoutException) {
+                return Lang::t('transcription.ytdlp_timeout');
+            } catch (ProcessStartException) {
+                return Lang::t('transcription.ytdlp_missing');
             } catch (\Throwable $e) {
-                if ($e->getMessage() === 'timeout après 1800 s') {
-                    return "⚠️ Délai d'attente dépassé lors du téléchargement de la vidéo (yt-dlp).";
-                }
-                if (str_contains($e->getMessage(), 'Impossible de lancer')) {
-                    return "⚠️ yt-dlp n'est pas installé (ou introuvable dans le PATH).";
-                }
                 throw $e;
             }
             if ($code !== 0) {
                 $err = mb_substr($stderr, -500, null, 'UTF-8');
-                return "⚠️ Échec du téléchargement de la vidéo (yt-dlp) : $err";
+                return Lang::t('transcription.ytdlp_failed', ['err' => $err]);
             }
 
             $files = array_values(array_filter(glob($tmpDir . '/audio.*') ?: [], 'is_file'));
             if ($files === []) {
-                return "⚠️ yt-dlp n'a produit aucun fichier audio exploitable.";
+                return Lang::t('transcription.ytdlp_no_file');
             }
             $cheminAudio = $files[0];
             $fileName = basename($cheminAudio);
@@ -842,11 +858,12 @@ class Tools
                     null, $fileName, $ignoreStart, $ignoreEnd, $cheminAudio, $outputFormat,
                 );
                 $fileName = pathinfo($fileName, PATHINFO_FILENAME) . '.' . $extSortie;
-            } catch (\Throwable $e) {
-                if (str_contains($e->getMessage(), 'ffmpeg a échoué') || str_contains($e->getMessage(), 'timeout')) {
-                    return "⚠️ Erreur lors du traitement audio (ffmpeg) : {$e->getMessage()}";
-                }
-                return "⚠️ ffmpeg n'est pas installé (ou introuvable dans le PATH).";
+            } catch (TimeoutException) {
+                return Lang::t('transcription.ffmpeg_timeout');
+            } catch (FfmpegException $e) {
+                return Lang::t('transcription.ffmpeg_error', ['msg' => $e->getMessage()]);
+            } catch (ProcessStartException) {
+                return Lang::t('transcription.ffmpeg_missing');
             }
 
             // Audio already normalized/cut: retry without cutting.
@@ -892,17 +909,17 @@ class Tools
             try {
                 [$status, $decode, ] = Http::request('POST', $baseUrl . $endpoint, $payload, 600);
             } catch (\Throwable $e) {
-                if (str_contains($e->getMessage(), 'Erreur réseau')) {
-                    return "⚠️ Impossible de contacter le serveur stablediffusion.cpp.";
+                if ($e instanceof NetworkException) {
+                    return Lang::t('tools.image_network_error');
                 }
                 throw $e;
             }
             if ($status >= 400) {
-                return "⚠️ Erreur HTTP du serveur stablediffusion.cpp : HTTP $status";
+                return Lang::t('tools.image_http_error', ['status' => $status]);
             }
             $images = is_array($decode) ? ($decode['data'] ?? []) : [];
             if ($images === [] || !isset($images[0]['b64_json'])) {
-                return "⚠️ Le serveur de génération d'image n'a retourné aucune image.";
+                return Lang::t('tools.image_none_returned');
             }
             $b64 = (string) $images[0]['b64_json'];
             $nom = 'image_' . date('Ymd_His') . '.png';
@@ -911,7 +928,7 @@ class Tools
                 'b64' => $b64, 'mime' => 'image/png', 'nom' => $nom, 'format' => 'png',
             ], JSON_UNESCAPED_UNICODE);
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors de la génération d'image : {$e->getMessage()}";
+            return Lang::t('tools.image_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -955,14 +972,14 @@ class Tools
         $raw = curl_exec($ch);
         if ($raw === false) {
             $err = curl_error($ch);
-            throw new \RuntimeException("Erreur réseau TTS : $err");
+            throw new NetworkException(Lang::t('tts.network_error', ['err' => $err]));
         }
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $mime = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         if ($status >= 400) {
-            $msg = "Erreur HTTP TTS : HTTP $status";
+            $msg = Lang::t('tts.http_error', ['status' => $status]);
             if (!empty($raw)) {
-                $msg .= " - " . mb_substr(trim($raw), 0, 500, 'UTF-8');
+                $msg .= ' - ' . mb_substr(trim($raw), 0, 500, 'UTF-8');
             }
             throw new \RuntimeException($msg);
         }
@@ -1022,7 +1039,7 @@ class Tools
                 $data = DocumentGenerator::generate($content, 'odp');
                 $mime = 'application/vnd.oasis.opendocument.presentation';
             } else {
-                return "⚠️ Format « $format » non supporté. Formats disponibles : txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp";
+                return Lang::t('tools.format_unsupported', ['format' => $format]);
             }
             $b64 = base64_encode($data);
 
@@ -1035,7 +1052,7 @@ class Tools
             if (is_dir($repertoireGen)) {
                 $idUnique = bin2hex(random_bytes(8));
                 if ($idUnique === '') {
-                    return "⚠️ Impossible de générer un identifiant unique pour le fichier.";
+                    return Lang::t('tools.file_id_error');
                 }
                 $nomBase = basename($fileName);
                 $cheminFichier = $repertoireGen . '/' . $idUnique . '_' . $nomBase;
@@ -1049,11 +1066,11 @@ class Tools
                         'format' => $fmt,
                     ], JSON_UNESCAPED_UNICODE);
                     if (file_put_contents($cheminFichier . '.meta', $meta) === false) {
-                        return "⚠️ Erreur lors de l'écriture des métadonnées du fichier.";
+                        return Lang::t('tools.file_metadata_error');
                     }
                     $telechargementUrl = '/api/fichiers/' . rawurlencode($idUnique) . '/' . rawurlencode($nomBase);
                 } else {
-                    return "⚠️ Échec de l'écriture du fichier : $cheminFichier";
+                    return Lang::t('tools.file_write_error', ['chemin' => $cheminFichier]);
                 }
             }
 
@@ -1063,7 +1080,7 @@ class Tools
                 'telechargement_url' => $telechargementUrl,
             ], JSON_UNESCAPED_UNICODE);
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lors de la génération du fichier .$fmt : {$e->getMessage()}";
+            return Lang::t('tools.file_generation_error', ['fmt' => $fmt, 'msg' => $e->getMessage()]);
         }
     }
 
@@ -1079,11 +1096,11 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'toolWeather',
-                    'description' => "Donne la météo complète et en temps réel d'une ville (température, humidité, vent, état du ciel).",
+                    'description' => Lang::t('cat.toolWeather.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'city' => ['type' => 'string', 'description' => 'Nom de la ville (ex : Paris, London, Tokyo).'],
+                            'city' => ['type' => 'string', 'description' => Lang::t('cat.toolWeather.param.city')],
                         ],
                         'required' => ['city'],
                     ],
@@ -1093,11 +1110,11 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'toolWiki',
-                    'description' => 'Recherche et retourne un résumé Wikipédia sur n\'importe quel sujet.',
+                    'description' => Lang::t('cat.toolWiki.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'topic' => ['type' => 'string', 'description' => 'Sujet à rechercher sur Wikipédia (ex : Tour Eiffel, Albert Einstein).'],
+                            'topic' => ['type' => 'string', 'description' => Lang::t('cat.toolWiki.param.topic')],
                         ],
                         'required' => ['topic'],
                     ],
@@ -1107,13 +1124,13 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'toolCurrency',
-                    'description' => 'Convertit un montant d\'une devise vers une autre avec les taux en temps réel.',
+                    'description' => Lang::t('cat.toolCurrency.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'amount' => ['type' => 'number', 'description' => 'Valeur à convertir (ex : 100).'],
-                            'fromCurrency' => ['type' => 'string', 'description' => 'Code ISO 4217 source (ex : EUR).'],
-                            'toCurrency' => ['type' => 'string', 'description' => 'Code ISO 4217 cible  (ex : USD).'],
+                            'amount' => ['type' => 'number', 'description' => Lang::t('cat.toolCurrency.param.amount')],
+                            'fromCurrency' => ['type' => 'string', 'description' => Lang::t('cat.toolCurrency.param.fromCurrency')],
+                            'toCurrency' => ['type' => 'string', 'description' => Lang::t('cat.toolCurrency.param.toCurrency')],
                         ],
                         'required' => ['amount', 'fromCurrency', 'toCurrency'],
                     ],
@@ -1123,12 +1140,12 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'toolDuckDuckGo',
-                    'description' => 'Effectue une recherche web via DuckDuckGo et retourne les N premiers résultats (titre, URL, extrait). Utilise cet outil pour répondre à des questions nécessitant des informations récentes ou factuelles.',
+                    'description' => Lang::t('cat.toolDuckDuckGo.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'query' => ['type' => 'string', 'description' => 'La requête de recherche en langage naturel.'],
-                            'numResults' => ['type' => 'integer', 'description' => 'Nombre de résultats à retourner (défaut 5, max 10).', 'default' => 5],
+                            'query' => ['type' => 'string', 'description' => Lang::t('cat.toolDuckDuckGo.param.query')],
+                            'numResults' => ['type' => 'integer', 'description' => Lang::t('cat.toolDuckDuckGo.param.numResults'), 'default' => 5],
                         ],
                         'required' => ['query'],
                     ],
@@ -1138,12 +1155,12 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'toolFetchPage',
-                    'description' => 'Télécharge et extrait le texte principal d\'une page web à partir de son URL. Utile pour lire le contenu complet d\'un article ou d\'une page.',
+                    'description' => Lang::t('cat.toolFetchPage.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'url' => ['type' => 'string', 'description' => 'L\'URL complète de la page à récupérer.'],
-                            'maxChars' => ['type' => 'integer', 'description' => 'Nombre maximum de caractères à retourner (défaut 1024000).', 'default' => 1024000],
+                            'url' => ['type' => 'string', 'description' => Lang::t('cat.toolFetchPage.param.url')],
+                            'maxChars' => ['type' => 'integer', 'description' => Lang::t('cat.toolFetchPage.param.maxChars'), 'default' => 1024000],
                         ],
                         'required' => ['url'],
                     ],
@@ -1153,7 +1170,7 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'toolDateTime',
-                    'description' => 'Retourne la date et l\'heure actuelles (horloge locale du serveur).',
+                    'description' => Lang::t('cat.toolDateTime.desc'),
                     'parameters' => ['type' => 'object'],
                 ],
             ],
@@ -1161,13 +1178,13 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'generateFile',
-                    'description' => 'Génère un fichier téléchargeable (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp) à partir d\'un contenu textuel. Utilise cet outil dès que l\'utilisateur veut un fichier qu\'il pourra télécharger (exporter, sauvegarder, télécharger, créer un fichier), y compris pour du markdown (md) ou du texte simple : le fichier est alors mis à disposition au téléchargement. Les formats ODF sont les équivalents ouverts des formats Office : odt = docx (document), ods = xlsx (tableur), odp = pptx (présentation) — utilise-les quand l\'utilisateur demande explicitement un fichier ODF / LibreOffice / OpenOffice. Pour une présentation (pptx ou odp), écris le contenu en markdown : le premier titre « # » devient la diapositive de titre, chaque « ## » ou « ### » ouvre une nouvelle diapositive, les listes (- ou 1.) deviennent des puces, et les tableaux en pipes (| a | b |) deviennent des tableaux. Ne te contente jamais d\'afficher le contenu dans la réponse ni de demander à l\'utilisateur de le copier-coller quand un fichier est attendu.',
+                    'description' => Lang::t('cat.generateFile.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'content' => ['type' => 'string', 'description' => 'Contenu complet à mettre dans le fichier (texte brut ou markdown).'],
-                            'format' => ['type' => 'string', 'enum' => ['txt', 'md', 'csv', 'pdf', 'docx', 'odt', 'xlsx', 'ods', 'pptx', 'odp'], 'description' => 'Format du fichier à générer.'],
-                            'fileName' => ['type' => 'string', 'description' => 'Nom du fichier sans extension (ex : rapport_meteo, synthese_2024).'],
+                            'content' => ['type' => 'string', 'description' => Lang::t('cat.generateFile.param.content')],
+                            'format' => ['type' => 'string', 'enum' => ['txt', 'md', 'csv', 'pdf', 'docx', 'odt', 'xlsx', 'ods', 'pptx', 'odp'], 'description' => Lang::t('cat.generateFile.param.format')],
+                            'fileName' => ['type' => 'string', 'description' => Lang::t('cat.generateFile.param.fileName')],
                         ],
                         'required' => ['content', 'format', 'fileName'],
                     ],
@@ -1177,13 +1194,13 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'generateImage',
-                    'description' => 'Génère une image à partir d\'une description textuelle (prompt) via un serveur stablediffusion.cpp local. Utilise cet outil quand l\'utilisateur demande de créer, dessiner, générer ou illustrer une image.',
+                    'description' => Lang::t('cat.generateImage.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'prompt' => ['type' => 'string', 'description' => 'Description détaillée de l\'image à générer (en anglais de préférence pour de meilleurs résultats).'],
-                            'negativePrompt' => ['type' => 'string', 'description' => 'Éléments à éviter dans l\'image générée (optionnel).'],
-                            'size' => ['type' => 'string', 'description' => 'Dimensions de l\'image au format LARGEURxHAUTEUR (ex : 512x512). Optionnel, valeur par défaut définie dans la config.'],
+                            'prompt' => ['type' => 'string', 'description' => Lang::t('cat.generateImage.param.prompt')],
+                            'negativePrompt' => ['type' => 'string', 'description' => Lang::t('cat.generateImage.param.negativePrompt')],
+                            'size' => ['type' => 'string', 'description' => Lang::t('cat.generateImage.param.size')],
                         ],
                         'required' => ['prompt'],
                     ],
@@ -1193,12 +1210,12 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'transcribeAudio',
-                    'description' => 'Transcrit en texte le fichier audio ou vidéo joint au message courant (via un serveur whisper.cpp local). À utiliser uniquement lorsque l\'utilisateur a joint un fichier audio/vidéo et souhaite en connaître le contenu dicté (résumé, réponse à une question sur l\'enregistrement, etc.). Ne fonctionne que s\'il y a effectivement un fichier audio/vidéo joint. Si l\'utilisateur demande de retirer une partie du début ou de la fin avec par exemple « enlève les 5 premières minutes », « saute les 2 premières minutes », « coupe la dernière minute »), convertis sa demande en secondes et renseigne ignore_start_seconds et/ou ignore_end_seconds en conséquence.',
+                    'description' => Lang::t('cat.transcribeAudio.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'ignoreStartSeconds' => ['type' => 'number', 'description' => 'Nombre de secondes à couper au début du fichier avant transcription (0 par défaut). Ex : l\'utilisateur dit « enlève les 5 premières minutes » -> 300.'],
-                            'ignoreEndSeconds' => ['type' => 'number', 'description' => 'Nombre de secondes à couper à la fin du fichier avant transcription (0 par défaut). Ex : l\'utilisateur dit « enlève la dernière minute » -> 60.'],
+                            'ignoreStartSeconds' => ['type' => 'number', 'description' => Lang::t('cat.transcribeAudio.param.ignoreStartSeconds')],
+                            'ignoreEndSeconds' => ['type' => 'number', 'description' => Lang::t('cat.transcribeAudio.param.ignoreEndSeconds')],
                         ],
                         'required' => [],
                     ],
@@ -1208,13 +1225,13 @@ class Tools
                 'type' => 'function',
                 'function' => [
                     'name' => 'transcribeVideoUrl',
-                    'description' => 'Récupère le contenu textuel (transcription) d\'une vidéo en ligne à partir de son URL. IMPORTANT : le modèle n\'a AUCUN moyen de connaître le contenu d\'une vidéo à partir de sa seule URL, dès qu\'un message contient un lien vers une vidéo (YouTube, Twitch, Dailymotion, Arte, etc., peu importe qu\'il soit collé seul ou dans une phrase), cet outil DOIT être appelé en premier pour en récupérer le contenu, AVANT de répondre à la demande de l\'utilisateur (résumer, analyser, traduire, répondre à une question, extraire des infos...), même si l\'utilisateur ne mentionne pas explicitement les mots « transcrire » ou « extraire ». Ne jamais deviner ou halluciner le contenu d\'une vidéo à partir de son URL. Quel que soit le site (YouTube compris), l\'outil télécharge la piste audio et la transcrit via whisper.cpp. Si l\'utilisateur demande de retirer une partie du début ou de la fin (par ex. « enlève les 5 premières minutes »), convertis sa demande en secondes et renseigne ignore_start_seconds et/ou ignore_end_seconds en conséquence.',
+                    'description' => Lang::t('cat.transcribeVideoUrl.desc'),
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
-                            'url' => ['type' => 'string', 'description' => 'URL de la vidéo (doit appartenir à un domaine autorisé par le serveur, ex : YouTube, Twitch, Arte).'],
-                            'ignoreStartSeconds' => ['type' => 'number', 'description' => 'Secondes à couper au début avant transcription (0 par défaut).'],
-                            'ignoreEndSeconds' => ['type' => 'number', 'description' => 'Secondes à couper à la fin avant transcription (0 par défaut).'],
+                            'url' => ['type' => 'string', 'description' => Lang::t('cat.transcribeVideoUrl.param.url')],
+                            'ignoreStartSeconds' => ['type' => 'number', 'description' => Lang::t('cat.transcribeVideoUrl.param.ignoreStartSeconds')],
+                            'ignoreEndSeconds' => ['type' => 'number', 'description' => Lang::t('cat.transcribeVideoUrl.param.ignoreEndSeconds')],
                         ],
                         'required' => ['url'],
                     ],
@@ -1227,16 +1244,16 @@ class Tools
     public static function icons(): array
     {
         return [
-            'toolWeather' => '🌤️ Météo',
-            'toolWiki' => '📖 Wikipédia',
-            'toolCurrency' => '💱 Change',
-            'toolDuckDuckGo' => '🔍 Recherche web',
-            'toolFetchPage' => '🌐 Lecture page',
-            'toolDateTime' => '🕐 Date & Heure',
-            'generateFile' => '💾 Génération fichier',
-            'transcribeAudio' => '🎙️ Transcription audio/vidéo',
-            'transcribeVideoUrl' => '📡 Transcription vidéo (URL)',
-            'generateImage' => '🎨 Génération d\'image',
+            'toolWeather' => Lang::t('icon.toolWeather'),
+            'toolWiki' => Lang::t('icon.toolWiki'),
+            'toolCurrency' => Lang::t('icon.toolCurrency'),
+            'toolDuckDuckGo' => Lang::t('icon.toolDuckDuckGo'),
+            'toolFetchPage' => Lang::t('icon.toolFetchPage'),
+            'toolDateTime' => Lang::t('icon.toolDateTime'),
+            'generateFile' => Lang::t('icon.generateFile'),
+            'transcribeAudio' => Lang::t('icon.transcribeAudio'),
+            'transcribeVideoUrl' => Lang::t('icon.transcribeVideoUrl'),
+            'generateImage' => Lang::t('icon.generateImage'),
         ];
     }
 
@@ -1331,7 +1348,7 @@ class Tools
                         (float) ($args['ignoreEndSeconds'] ?? 0),
                     );
                 }
-                return "⚠️ Aucun fichier audio/vidéo joint : cet outil nécessite un fichier attaché depuis l'interface web.";
+                return Lang::t('tools.audio_file_missing');
             case 'transcribeVideoUrl':
                 if ($conf === null) {
                     $conf = new Config();
@@ -1343,6 +1360,6 @@ class Tools
                     (float) ($args['ignoreEndSeconds'] ?? 0) ?: 0,
                 );
         }
-        return "⚠️ Outil inconnu : « $nom ».";
+        return Lang::t('tools.unknown_tool', ['nom' => $nom]);
     }
 }

@@ -68,15 +68,15 @@ class Http
             [$ok, $code] = self::execMulti($ch, $checkStop, 100);
             if (!$ok) {
                 if ($code === -1) {
-                    throw new RequestAbortedException('Requête arrêtée par l\'utilisateur.');
+                    throw new RequestAbortedException(Lang::t('http.request_stopped'));
                 }
-                throw new \RuntimeException("Erreur réseau vers $url : " . curl_error($ch));
+                throw new NetworkException(Lang::t('http.network_error', ['url' => $url, 'err' => curl_error($ch)]));
             }
             $raw = curl_multi_getcontent($ch);
         } else {
             $raw = curl_exec($ch);
             if ($raw === false) {
-                throw new \RuntimeException("Erreur réseau vers $url : " . curl_error($ch));
+                throw new NetworkException(Lang::t('http.network_error', ['url' => $url, 'err' => curl_error($ch)]));
             }
         }
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
@@ -103,12 +103,15 @@ class Http
         int $timeout = 1200,
     ): array {
         $contenu = $fichier['contenu'];
-        // If $contenu is an existing file path, use it directly
+        // If $contenu is an existing file path, use it directly (the caller
+        // owns the cleanup); otherwise materialize it into a temp file.
+        $estTemporaire = false;
         if (is_file($contenu)) {
             $tmp = $contenu;
         } else {
             $tmp = tempnam('/var/tmp', 'hermes_up_');
             file_put_contents($tmp, (string) $contenu);
+            $estTemporaire = true;
         }
 
         $ch = curl_init($url);
@@ -126,14 +129,14 @@ class Http
         $raw = curl_exec($ch);
         if ($raw === false) {
             $err = curl_error($ch);
-            if (!is_file($tmp)) {
+            if ($estTemporaire) {
                 @unlink($tmp);
             }
-            throw new \RuntimeException("Erreur réseau vers $url : $err");
+            throw new NetworkException(Lang::t('http.network_error', ['url' => $url, 'err' => $err]));
         }
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $raw = (string) $raw;
-        if (!is_file($tmp)) {
+        if ($estTemporaire) {
             @unlink($tmp);
         }
 
@@ -218,19 +221,19 @@ class Http
             if (!$ok) {
                 if ($code === -1) {
                     // Voluntary stop: the partial text already received is passed on.
-                    throw new RequestAbortedException('Génération arrêtée par l\'utilisateur.', $complet);
+                    throw new RequestAbortedException(Lang::t('chat.stopped'), $complet);
                 }
-                throw new \RuntimeException("Erreur réseau (streaming) vers $url : " . curl_error($ch));
+                throw new NetworkException(Lang::t('http.network_streaming_error', ['url' => $url, 'err' => curl_error($ch)]));
             }
         } else {
             $ok = curl_exec($ch);
             if ($ok === false) {
-                throw new \RuntimeException("Erreur réseau (streaming) vers $url : " . curl_error($ch));
+                throw new NetworkException(Lang::t('http.network_streaming_error', ['url' => $url, 'err' => curl_error($ch)]));
             }
         }
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         if ($status >= 400) {
-            throw new \RuntimeException("Erreur HTTP $status lors du streaming LLM.");
+            throw new NetworkException(Lang::t('http.http_streaming_error', ['status' => $status]));
         }
         return $complet;
     }
@@ -262,7 +265,7 @@ class Http
                 }
                 $mrc = curl_multi_exec($multi, $running);
                 if ($mrc !== CURLM_OK) {
-                    throw new \RuntimeException('Erreur cURL multi (' . $mrc . ') : ' . curl_multi_strerror($mrc));
+                    throw new NetworkException(Lang::t('http.curl_multi_error', ['mrc' => (string) $mrc, 'err' => curl_multi_strerror($mrc)]));
                 }
                 $termine = false;
                 $code = 0;

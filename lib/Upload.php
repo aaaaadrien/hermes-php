@@ -141,7 +141,7 @@ class Upload
         if (in_array($ext, ['.xlsx', '.xls'], true)) {
             $text = $ext === '.xlsx'
                 ? self::extractXlsx($content)
-                : "⚠️ Le format .xls (binaire legacy) n'est pas supporté par le lecteur maison. Convertissez en .xlsx.";
+                : Lang::t('uploaddoc.xls_legacy');
             return self::buildTextResult($name, $text);
         }
 
@@ -171,7 +171,7 @@ class Upload
 
         // PPT (binaire legacy) : message explicite
         if ($ext === '.ppt') {
-            $text = "⚠️ Le format .ppt (binaire legacy) n'est pas supporté par le lecteur. Convertissez en .pptx.";
+            $text = Lang::t('uploaddoc.ppt_legacy');
             return self::buildTextResult($name, $text);
         }
 
@@ -184,7 +184,7 @@ class Upload
         // Plain text files (or fallback)
         $text = @iconv('UTF-8', 'UTF-8//IGNORE', $content);
         if ($text === false) {
-            $text = '⚠️ Impossible de lire le fichier.';
+            $text = Lang::t('uploaddoc.file_read_error');
         }
         return self::buildTextResult($name, $text);
     }
@@ -197,7 +197,7 @@ class Upload
     public static function extractFromFile(string $path, string $name, string $mime = ''): array
     {
         if (!is_file($path)) {
-            return self::buildTextResult($name, '⚠️ Fichier introuvable.');
+            return self::buildTextResult($name, Lang::t('uploaddoc.file_not_found'));
         }
 
         $ext = strtolower('.' . pathinfo($name, PATHINFO_EXTENSION));
@@ -226,12 +226,12 @@ class Upload
         // PDF: pdftotext reads the file directly
         if ($ext === '.pdf') {
             if (!self::binaryAvailable('pdftotext')) {
-                return self::buildTextResult($name, "⚠️ pdftotext (poppler-utils) non installé. Impossible d'extraire le PDF.");
+                return self::buildTextResult($name, Lang::t('uploaddoc.pdftotext_missing'));
             }
             $cmd = 'pdftotext -enc UTF-8 ' . escapeshellarg($path) . ' - 2>/dev/null';
             $text = (string) shell_exec($cmd);
             if (trim($text) === '') {
-                $text = '⚠️ Aucun texte extrait de ce document (fichier scanné ?).';
+                $text = Lang::t('uploaddoc.pdf_no_text_document');
             }
             return self::buildTextResult($name, $text);
         }
@@ -246,7 +246,7 @@ class Upload
         if (in_array($ext, ['.xlsx', '.xls'], true)) {
             $text = $ext === '.xlsx'
                 ? self::extractXlsxFromFile($path)
-                : "⚠️ Le format .xls (binaire legacy) n'est pas supporté par le lecteur maison. Convertissez en .xlsx.";
+                : Lang::t('uploaddoc.xls_legacy');
             return self::buildTextResult($name, $text);
         }
 
@@ -268,7 +268,7 @@ class Upload
             return self::buildTextResult($name, $text);
         }
         if ($ext === '.ppt') {
-            $text = "⚠️ Le format .ppt (binaire legacy) n'est pas supporté par le lecteur. Convertissez en .pptx.";
+            $text = Lang::t('uploaddoc.ppt_legacy');
             return self::buildTextResult($name, $text);
         }
         if ($ext === '.docx') {
@@ -279,7 +279,7 @@ class Upload
         // Plain text fallback: stream read
         $fp = fopen($path, 'r');
         if ($fp === false) {
-            return ['type' => 'texte', 'nom' => $name, 'contenu' => '⚠️ Impossible de lire le fichier.', 'b64' => null, 'mime' => null, 'donnees' => null];
+            return ['type' => 'texte', 'nom' => $name, 'contenu' => Lang::t('uploaddoc.file_read_error'), 'b64' => null, 'mime' => null, 'donnees' => null];
         }
         $text = '';
         while (!feof($fp)) {
@@ -314,24 +314,22 @@ class Upload
             ];
         }
         if ($fileInfo['type'] === 'audio') {
-            $injectedContent =
-                "[Un fichier audio/vidéo est joint à ce message : `{$fileInfo['nom']}`. "
-                . "Utilise l'outil de transcription (outil_transcrire_audio) pour en obtenir "
-                . "le texte dicté si c'est nécessaire pour répondre à la question.]\n\n"
-                . "Question : $prompt";
+            $injectedContent = Lang::t('uploaddoc.audio_injection', [
+                'nom' => (string) $fileInfo['nom'],
+                'prompt' => $prompt,
+            ]);
             return ['role' => 'user', 'content' => $injectedContent];
         }
         $injectedContent =
-            "Voici le contenu du fichier `{$fileInfo['nom']}` :\n\n"
+            Lang::t('uploaddoc.file_content', ['nom' => (string) $fileInfo['nom']])
             . "```\n" . ($fileInfo['contenu'] ?? '') . "\n```\n\n";
         if (!empty($fileInfo['tronque'])) {
-            $injectedContent .=
-                "⚠️ Ce document a été tronqué : seuls les " . self::contextLimit() . " premiers caractères "
-                . "sur " . (int) ($fileInfo['taille_texte'] ?? 0) . " sont présents ci-dessus. "
-                . "La suite du document n'est pas dans le contexte : ne déduis rien de son contenu "
-                . "et signale cette limitation à l'utilisateur.\n\n";
+            $injectedContent .= Lang::t('uploaddoc.truncated', [
+                'limite' => (string) self::contextLimit(),
+                'taille' => (string) (int) ($fileInfo['taille_texte'] ?? 0),
+            ]) . "\n\n";
         }
-        $injectedContent .= "Question : $prompt";
+        $injectedContent .= Lang::t('uploaddoc.question', ['prompt' => $prompt]);
         return ['role' => 'user', 'content' => $injectedContent];
     }
 
@@ -343,7 +341,7 @@ class Upload
     private static function extractPdf(string $content): string
     {
         if (!self::binaryAvailable('pdftotext')) {
-            return "⚠️ pdftotext (poppler-utils) non installé. Impossible d'extraire le PDF.";
+            return Lang::t('uploaddoc.pdftotext_missing');
         }
         $tmp = tempnam('/var/tmp', 'hermes_pdf_');
         file_put_contents($tmp, $content);
@@ -351,7 +349,7 @@ class Upload
         $text = (string) shell_exec($cmd);
         @unlink($tmp);
         if (trim($text) === '') {
-            return '⚠️ Aucune texte extrait de ce PDF (document scanné ?).';
+            return Lang::t('uploaddoc.pdf_no_text');
         }
         return $text;
     }
@@ -362,7 +360,7 @@ class Upload
         try {
             $fp = fopen($path, 'r');
             if ($fp === false) {
-                return '⚠️ Impossible d\'ouvrir le fichier CSV.';
+                return Lang::t('uploaddoc.csv_open_failed');
             }
             // Delimiter detection on the first line
             $firstLine = fgets($fp, 65536) ?? '';
@@ -375,11 +373,11 @@ class Upload
             }
             fclose($fp);
             if ($rows === []) {
-                return '⚠️ Le fichier CSV est vide.';
+                return Lang::t('uploaddoc.csv_empty');
             }
             return self::markdownTable($rows);
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lors de la lecture CSV : ' . $e->getMessage();
+            return Lang::t('uploaddoc.csv_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -389,7 +387,7 @@ class Upload
         try {
             $zip = new \ZipArchive();
             if ($zip->open($path) !== true) {
-                return '⚠️ Fichier XLSX corrompu ou illisible.';
+                return Lang::t('uploaddoc.xlsx_corrupt');
             }
 
             $parts = [];
@@ -419,19 +417,19 @@ class Upload
                 sort($candidates);
                 if ($candidates === []) {
                     $zip->close();
-                    return '⚠️ Aucune feuille trouvée dans le classeur XLSX.';
+                    return Lang::t('uploaddoc.xlsx_no_sheet');
                 }
                 $sheet = $candidates[0];
             }
             $xmlString = $zip->getFromName($sheet);
             if ($xmlString === false) {
                 $zip->close();
-                return '⚠️ Impossible de lire la feuille XLSX.';
+                return Lang::t('uploaddoc.xlsx_sheet_read_error');
             }
             $xml = simplexml_load_string($xmlString);
             if ($xml === false) {
                 $zip->close();
-                return '⚠️ Impossible de lire la feuille XLSX.';
+                return Lang::t('uploaddoc.xlsx_sheet_read_error');
             }
 
             $rows = [];
@@ -452,11 +450,11 @@ class Upload
             }
             $zip->close();
             if ($rows === []) {
-                return '⚠️ La feuille XLSX semble vide.';
+                return Lang::t('uploaddoc.xlsx_sheet_empty');
             }
             return self::markdownTable($rows);
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lors de la lecture XLSX : ' . $e->getMessage();
+            return Lang::t('uploaddoc.xlsx_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -475,9 +473,9 @@ class Upload
                     $parties[] = self::finalRender($rows, $sheet->getTitle());
                 }
             }
-            return $parties !== [] ? implode("\n\n", $parties) : '⚠️ Le fichier ODS semble vide.';
+            return $parties !== [] ? implode("\n\n", $parties) : Lang::t('uploaddoc.ods_empty');
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lors de la lecture ODS : ' . $e->getMessage();
+            return Lang::t('uploaddoc.ods_error', ['msg' => $e->getMessage()]);
         } finally {
             if ($supprimer) {
                 @unlink($path);
@@ -569,9 +567,9 @@ class Upload
                     $text .= self::element_texte($element) . "\n";
                 }
             }
-            return trim($text) !== '' ? $text : '⚠️ Le document ODT semble vide.';
+            return trim($text) !== '' ? $text : Lang::t('uploaddoc.odt_empty');
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lors de la lecture ODT : ' . $e->getMessage();
+            return Lang::t('uploaddoc.odt_error', ['msg' => $e->getMessage()]);
         } finally {
             if ($supprimer) {
                 @unlink($path);
@@ -644,7 +642,7 @@ class Upload
         // Filter entirely empty rows
         $rows = array_values(array_filter($rows, fn ($l) => is_array($l) && count(array_filter($l, fn ($cell) => trim((string) $cell) !== '')) > 0));
         if ($rows === []) {
-            return '⚠️ Aucune donnée trouvée.';
+            return Lang::t('uploaddoc.no_data');
         }
 
         // Detect a separator row (2 tables side by side) BEFORE any filtering
@@ -831,9 +829,9 @@ class Upload
                 $text .= "\n";
             }
             @unlink($tmp);
-            return trim($text) ?: '⚠️ Le fichier XLSX semble vide.';
+            return trim($text) ?: Lang::t('uploaddoc.xlsx_empty');
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lecture XLSX : ' . $e->getMessage();
+            return Lang::t('uploaddoc.xlsx_read_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -875,9 +873,9 @@ class Upload
                 }
             }
             @unlink($tmp);
-            return trim($text) ?: '⚠️ Le document DOCX semble vide.';
+            return trim($text) ?: Lang::t('uploaddoc.docx_empty');
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lecture DOCX : ' . $e->getMessage();
+            return Lang::t('uploaddoc.docx_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -892,9 +890,9 @@ class Upload
                     $text .= self::element_texte($element) . "\n";
                 }
             }
-            return trim($text) ?: '⚠️ Le document DOCX semble vide.';
+            return trim($text) ?: Lang::t('uploaddoc.docx_empty');
         } catch (\Throwable $e) {
-            return '⚠️ Erreur lecture DOCX : ' . $e->getMessage();
+            return Lang::t('uploaddoc.docx_error', ['msg' => $e->getMessage()]);
         }
     }
 
@@ -922,7 +920,7 @@ class Upload
             $presentation = \PhpOffice\PhpPresentation\IOFactory::load($path);
             $slides = $presentation->getAllSlides();
             if (count($slides) === 0) {
-                return "⚠️ La présentation $libelle ne contient aucune diapositive.";
+                return Lang::t('uploaddoc.presentation_no_slides', ['libelle' => $libelle]);
             }
             $parties = [];
             $num = 0;
@@ -946,12 +944,12 @@ class Upload
                     }
                 }
                 if ($lignes !== []) {
-                    $parties[] = "--- Diapositive $num ---\n" . implode("\n", $lignes);
+                    $parties[] = Lang::t('uploaddoc.slide', ['num' => (string) $num]) . "\n" . implode("\n", $lignes);
                 }
             }
-            return $parties !== [] ? implode("\n\n", $parties) : "⚠️ La présentation $libelle semble vide.";
+            return $parties !== [] ? implode("\n\n", $parties) : Lang::t('uploaddoc.presentation_empty', ['libelle' => $libelle]);
         } catch (\Throwable $e) {
-            return "⚠️ Erreur lecture $libelle : " . $e->getMessage();
+            return Lang::t('uploaddoc.presentation_error', ['libelle' => $libelle, 'msg' => $e->getMessage()]);
         } finally {
             if ($supprimer) {
                 @unlink($path);

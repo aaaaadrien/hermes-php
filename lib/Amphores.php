@@ -65,31 +65,31 @@ class Amphores
     }
 
     /**
-     * Creates an amphora (global if $est_global, otherwise personal).
+     * Creates an amphora (global if $isGlobal, otherwise personal).
      *
      * @return array{id:string, nom:string}
      */
     public static function create(string $nom, string $systemPrompt, ?string $description, int $userId, bool $isGlobal = false): array
     {
         $nom = trim($nom);
-        $system_prompt = trim($system_prompt);
-        if ($nom === '' || $system_prompt === '') {
-            throw new \InvalidArgumentException('Le nom et le prompt système sont obligatoires.');
+        $systemPrompt = trim($systemPrompt);
+        if ($nom === '' || $systemPrompt === '') {
+            throw new \InvalidArgumentException(Lang::t('amphore.required_fields'));
         }
         $id = self::generateId();
         $con = Database::pdo();
-        if ($est_global) {
+        if ($isGlobal) {
             $stmt = $con->prepare(
                 "INSERT INTO amphores_global (id, nom, description, system_prompt, created_at)
                  VALUES (?, ?, ?, ?, ?)"
             );
-            $stmt->execute([$id, $nom, $description, $system_prompt, time()]);
+            $stmt->execute([$id, $nom, $description, $systemPrompt, time()]);
         } else {
             $stmt = $con->prepare(
                 "INSERT INTO amphores_perso (id, user_id, nom, description, system_prompt, created_at)
                  VALUES (?, ?, ?, ?, ?, ?)"
             );
-            $stmt->execute([$id, $user_id, $nom, $description, $system_prompt, time()]);
+            $stmt->execute([$id, $userId, $nom, $description, $systemPrompt, time()]);
         }
         return ['id' => $id, 'nom' => $nom];
     }
@@ -112,7 +112,7 @@ class Amphores
         $nom = trim($nom);
         $systemPrompt = trim($systemPrompt);
         if ($nom === '' || $systemPrompt === '') {
-            return [false, 'Le nom et le prompt système sont obligatoires.'];
+            return [false, Lang::t('amphore.required_fields')];
         }
         $con = Database::pdo();
 
@@ -123,23 +123,23 @@ class Amphores
                 "UPDATE amphores_perso SET nom = ?, description = ?, system_prompt = ? WHERE id = ?"
             );
             $upd->execute([$nom, $description, $systemPrompt, $id]);
-            return [true, 'Amphore mise à jour.'];
+            return [true, Lang::t('amphore.updated')];
         }
 
         $stmt = $con->prepare("SELECT 1 FROM amphores_global WHERE id = ?");
         $stmt->execute([$id]);
         if ($stmt->fetch() !== false) {
             if (!$isAdmin) {
-                return [false, 'Seul un administrateur peut modifier une amphore globale.'];
+                return [false, Lang::t('amphore.global_admin_only')];
             }
             $upd = $con->prepare(
                 "UPDATE amphores_global SET nom = ?, description = ?, system_prompt = ? WHERE id = ?"
             );
             $upd->execute([$nom, $description, $systemPrompt, $id]);
-            return [true, 'Amphore globale mise à jour.'];
+            return [true, Lang::t('amphore.global_updated')];
         }
 
-        return [false, 'Amphore introuvable.'];
+        return [false, Lang::t('amphore.not_found')];
     }
 
     /**
@@ -158,21 +158,21 @@ class Amphores
         if ($stmt->fetch() !== false) {
             $del = $con->prepare("DELETE FROM amphores_perso WHERE id = ?");
             $del->execute([$id]);
-            return [true, 'Amphore supprimée.'];
+            return [true, Lang::t('amphore.deleted')];
         }
 
         $stmt = $con->prepare("SELECT 1 FROM amphores_global WHERE id = ?");
         $stmt->execute([$id]);
         if ($stmt->fetch() !== false) {
             if (!$isAdmin) {
-                return [false, 'Seul un administrateur peut supprimer une amphore globale.'];
+                return [false, Lang::t('amphore.global_delete_admin_only')];
             }
             $del = $con->prepare("DELETE FROM amphores_global WHERE id = ?");
             $del->execute([$id]);
-            return [true, 'Amphore globale supprimée.'];
+            return [true, Lang::t('amphore.global_deleted')];
         }
 
-        return [false, 'Amphore introuvable.'];
+        return [false, Lang::t('amphore.not_found')];
     }
 
     /**

@@ -73,7 +73,7 @@ class UploadChunks
             @unlink($chunkPath);
             return [
                 'status' => 'erreur',
-                'message' => "Erreur écriture chunk $index (attendu " . strlen($donneesChunk) . " octets).",
+                'message' => Lang::t('upload.chunk_write_error', ['index' => (string) $index, 'taille' => (string) strlen($donneesChunk)]),
             ];
         }
 
@@ -99,18 +99,18 @@ class UploadChunks
         $uploadDir = $directory . '/' . self::cleanIdentifier($uploadId);
 
         if (!is_dir($uploadDir)) {
-            return ['status' => 'erreur', 'message' => 'Upload introuvable.'];
+            return ['status' => 'erreur', 'message' => Lang::t('upload.not_found')];
         }
 
         // Check the metadata
         $metaFile = $uploadDir . '/.meta.json';
         if (!file_exists($metaFile)) {
-            return ['status' => 'erreur', 'message' => 'Métadonnées d\'upload manquantes.'];
+            return ['status' => 'erreur', 'message' => Lang::t('upload.metadata_missing')];
         }
 
         $meta = json_decode((string) file_get_contents($metaFile), true);
         if ($meta === null) {
-            return ['status' => 'erreur', 'message' => 'Métadonnées corrompues.'];
+            return ['status' => 'erreur', 'message' => Lang::t('upload.metadata_corrupt')];
         }
 
         // Check that all chunks are present
@@ -120,7 +120,7 @@ class UploadChunks
         if ($chunksReceived < $totalChunks) {
             return [
                 'status' => 'erreur',
-                'message' => "Upload incomplet : $chunksReceived/$totalChunks chunks reçus.",
+                'message' => Lang::t('upload.incomplete', ['recus' => (string) $chunksReceived, 'total' => (string) $totalChunks]),
             ];
         }
 
@@ -130,24 +130,24 @@ class UploadChunks
 
         $fpFinal = fopen($finalFile, 'wb');
         if ($fpFinal === false) {
-            return ['status' => 'erreur', 'message' => 'Impossible de créer le fichier final.'];
+            return ['status' => 'erreur', 'message' => Lang::t('upload.final_file_failed')];
         }
 
         for ($i = 0; $i < $totalChunks; $i++) {
             $chunkPath = $uploadDir . '/chunk_' . str_pad((string) $i, 6, '0', STR_PAD_LEFT);
             if (!file_exists($chunkPath)) {
                 fclose($fpFinal);
-                return ['status' => 'erreur', 'message' => "Chunk $i introuvable lors de l'assemblage."];
+                return ['status' => 'erreur', 'message' => Lang::t('upload.chunk_not_found', ['index' => (string) $i])];
             }
             $fpChunk = fopen($chunkPath, 'rb');
             if ($fpChunk === false) {
                 fclose($fpFinal);
-                return ['status' => 'erreur', 'message' => "Impossible d'ouvrir le chunk $i."];
+                return ['status' => 'erreur', 'message' => Lang::t('upload.chunk_open_error', ['index' => (string) $i])];
             }
             if (stream_copy_to_stream($fpChunk, $fpFinal) === false) {
                 fclose($fpChunk);
                 fclose($fpFinal);
-                return ['status' => 'erreur', 'message' => "Erreur de lecture du chunk $i."];
+                return ['status' => 'erreur', 'message' => Lang::t('upload.chunk_read_error', ['index' => (string) $i])];
             }
             fclose($fpChunk);
             @unlink($chunkPath);
@@ -161,7 +161,7 @@ class UploadChunks
             @unlink($finalFile);
             return [
                 'status' => 'erreur',
-                'message' => "Taille incohérente : attendu {$meta['taille']}, obtenu $actualSize.",
+                'message' => Lang::t('upload.size_mismatch', ['attendu' => (string) $meta['taille'], 'obtenu' => (string) $actualSize]),
             ];
         }
 

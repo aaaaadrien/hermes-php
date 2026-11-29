@@ -6,6 +6,13 @@
   <title>Hermes</title>
   <link rel="stylesheet" href="assets/hermes.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📜</text></svg>" />
+  <!-- i18n : runtime + dictionnaire français (statique). Les locales en/ru
+       sont injectées dynamiquement par loader.js si la langue détectée
+       n'est pas le français (fichier externe : CSP script-src 'self').
+       Le démarrage de l'app attend ce chargement. -->
+  <script src="assets/i18n/i18n.js"></script>
+  <script src="assets/i18n/fr.js"></script>
+  <script src="assets/i18n/loader.js"></script>
 </head>
 <body>
   <!-- ================= Écran de connexion ================= -->
@@ -18,32 +25,32 @@
       <div id="login-error" class="login-error hidden"></div>
 
       <div id="login-tabs" class="login-tabs">
-        <button class="login-tab active" data-tab="login">Connexion</button>
-        <button class="login-tab hidden" data-tab="register">Créer un compte</button>
+        <button class="login-tab active" data-tab="login" data-i18n="login.tab_login">Connexion</button>
+        <button class="login-tab hidden" data-tab="register" data-i18n="login.tab_register">Créer un compte</button>
       </div>
 
       <form id="form-login" class="login-form">
-        <label>Identifiant
+        <label><span data-i18n="login.identifier">Identifiant</span>
           <input type="text" id="login-username" autocomplete="username" required />
         </label>
-        <label>Mot de passe
+        <label><span data-i18n="login.password">Mot de passe</span>
           <input type="password" id="login-password" autocomplete="current-password" required />
         </label>
-        <button type="submit" class="btn btn-primary" id="btn-login">Se connecter</button>
-        <button type="button" class="btn btn-oidc hidden" id="btn-login-oidc">Se connecter avec OIDC</button>
+        <button type="submit" class="btn btn-primary" id="btn-login" data-i18n="login.signin">Se connecter</button>
+        <button type="button" class="btn btn-oidc hidden" id="btn-login-oidc" data-i18n="login.oidc">Se connecter avec OIDC</button>
       </form>
 
       <form id="form-register" class="login-form hidden">
-        <label>Nom d'utilisateur
+        <label><span data-i18n="login.username">Nom d'utilisateur</span>
           <input type="text" id="reg-username" autocomplete="username" required />
         </label>
-        <label>Mot de passe (6 caractères min.)
+        <label><span data-i18n="login.password_min">Mot de passe (6 caractères min.)</span>
           <input type="password" id="reg-password" autocomplete="new-password" minlength="6" required />
         </label>
-        <button type="submit" class="btn btn-primary" id="btn-register">Créer le compte</button>
+        <button type="submit" class="btn btn-primary" id="btn-register" data-i18n="login.create_account">Créer le compte</button>
       </form>
 
-      <div id="login-divider" class="login-divider hidden"><span>ou</span></div>
+      <div id="login-divider" class="login-divider hidden"><span data-i18n="login.or">ou</span></div>
     </div>
   </div>
 
@@ -53,24 +60,24 @@
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
         <div class="sidebar-buttons">
-          <button class="btn btn-primary btn-new" id="btn-new-conv" title="Nouvelle conversation sauvegardée">✏️ Nouveau</button>
-          <button class="btn btn-secondary btn-ephemeral" id="btn-ephemeral" title="Conversation éphémère (non sauvegardée)">🫥</button>
+          <button class="btn btn-primary btn-new" id="btn-new-conv" data-i18n-title="sidebar.new_saved" title="Nouvelle conversation sauvegardée">✏️ <span data-i18n="sidebar.new_btn">Nouveau</span></button>
+          <button class="btn btn-secondary btn-ephemeral" id="btn-ephemeral" data-i18n-title="sidebar.ephemeral" title="Conversation éphémère (non sauvegardée)">🫥</button>
         </div>
       </div>
 
       <div id="amphore-zone" class="sidebar-block hidden">
         <div class="amphore-header">
-          <label class="section-label" title="Les amphores sont des contextes personnalisés (prompt système) qui changent le comportement de l'IA. 🌐 = globale (partagée) · 👤 = perso (uniquement visible par vous).">🏺 Amphores</label>
+          <label class="section-label" data-i18n-title="sidebar.amphores_info" title="Les amphores sont des contextes personnalisés (prompt système) qui changent le comportement de l'IA. 🌐 = globale (partagée) · 👤 = perso (uniquement visible par vous).">🏺 <span data-i18n="sidebar.amphores">Amphores</span></label>
           <div class="amphore-actions">
-            <button class="btn btn-tiny btn-amphore-edit" id="btn-amphore-edit" title="Éditer l'amphore">📝</button>
-            <button class="btn btn-tiny btn-amphore-delete" id="btn-amphore-delete" title="Supprimer l'amphore sélectionnée">🗑</button>
-            <button class="btn btn-tiny" id="btn-amphore-create" title="Créer une amphore">＋</button>
+            <button class="btn btn-tiny btn-amphore-edit" id="btn-amphore-edit" data-i18n-title="sidebar.amphore_edit" title="Éditer l'amphore">📝</button>
+            <button class="btn btn-tiny btn-amphore-delete" id="btn-amphore-delete" data-i18n-title="sidebar.amphore_delete" title="Supprimer l'amphore sélectionnée">🗑</button>
+            <button class="btn btn-tiny" id="btn-amphore-create" data-i18n-title="sidebar.amphore_create" title="Créer une amphore">＋</button>
           </div>
         </div>
         <select id="select-amphore" class="field"></select>
       </div>
 
-      <nav class="conv-list" id="conv-list" aria-label="Conversations"></nav>
+      <nav class="conv-list" id="conv-list" data-i18n-aria="sidebar.conversations" aria-label="Conversations"></nav>
 
       <div class="sidebar-bottom">
         <div class="user-block">
@@ -88,19 +95,25 @@
     <!-- Zone principale -->
     <main class="main-area">
       <header class="header">
-        <button class="btn btn-icon" id="btn-mobile-menu" title="Menu">☰</button>
+        <button class="btn btn-icon" id="btn-mobile-menu" data-i18n-title="header.menu" title="Menu">☰</button>
         <span class="header-logo" id="header-logo"></span>
         <h1 id="header-title"></h1>
+        <select id="select-langue" class="lang-select"
+          data-i18n-aria="lang.aria" aria-label="Langue" title="Langue">
+          <option value="fr">🇫🇷</option>
+          <option value="en">🇬🇧</option>
+          <option value="ru">🇷🇺</option>
+        </select>
       </header>
 
       <div class="chat-area" id="chat-area">
         <div id="ephemeral-banner" class="ephemeral-banner hidden">
-          🫥 Mode éphémère — cette conversation n'est pas sauvegardée
+          🫥 <span data-i18n="chat.ephemeral_banner">Mode éphémère — cette conversation n'est pas sauvegardée</span>
         </div>
         <div class="chat-messages" id="chat-messages">
           <div class="conv-empty" id="conv-empty">
             <div class="conv-empty-icon">📜</div>
-            <p>Posez votre question pour commencer.</p>
+            <p data-i18n="chat.empty">Posez votre question pour commencer.</p>
           </div>
         </div>
       </div>
@@ -109,21 +122,21 @@
         <div class="file-preview hidden" id="file-preview">
           <span class="file-icon" id="file-icon">📄</span>
           <span class="file-name" id="file-name"></span>
-          <button class="btn btn-tiny" id="btn-file-remove" title="Retirer le fichier">✕</button>
+          <button class="btn btn-tiny" id="btn-file-remove" data-i18n-title="chat.file_remove" title="Retirer le fichier">✕</button>
         </div>
         <div class="composer-row">
-          <label class="btn btn-icon" id="btn-clip" title="Joindre un fichier">📎
+          <label class="btn btn-icon" id="btn-clip" data-i18n-title="chat.clip" title="Joindre un fichier">📎
             <input type="file" id="file-input" hidden />
           </label>
           <textarea id="composer-input" class="composer-input" rows="1"
-            placeholder="Posez votre question..."></textarea>
+            data-i18n-ph="chat.placeholder" placeholder="Posez votre question..."></textarea>
           <div class="composer-buttons">
-            <button id="btn-reasoning" class="btn btn-icon hidden" title="Niveau de raisonnement">🧠 <span id="reasoning-label"></span></button>
+            <button id="btn-reasoning" class="btn btn-icon hidden" data-i18n-title="chat.reasoning" title="Niveau de raisonnement">🧠 <span id="reasoning-label"></span></button>
             <div id="reasoning-menu" class="dropdown-menu hidden"></div>
-            <button id="btn-dictation" class="btn btn-icon hidden" title="Dictée vocale">
+            <button id="btn-dictation" class="btn btn-icon hidden" data-i18n-title="chat.dictation" title="Dictée vocale">
               <span id="dictation-icon">🎤</span><span id="dictation-timer" class="hidden"></span>
             </button>
-            <button class="btn btn-primary" id="btn-send" title="Envoyer">➤</button>
+            <button class="btn btn-primary" id="btn-send" data-i18n-title="chat.send" title="Envoyer">➤</button>
           </div>
         </div>
       </footer>
@@ -134,32 +147,32 @@
   <div id="modal-profil" class="modal hidden" data-modal="profil">
     <div class="modal-box">
       <div class="modal-header">
-        <h2>Profil</h2>
+        <h2 data-i18n="profile.title">Profil</h2>
         <button class="modal-close" data-close="profil">✕</button>
       </div>
       <div class="modal-body">
         <p class="modal-info" id="profile-info"></p>
-        <label>Thème
+        <label><span data-i18n="profil.theme">Thème</span>
           <div class="theme-options">
             <label class="theme-option" id="opt-light">
               <input type="radio" name="theme" value="light" />
-              ☀️ Clair
+              ☀️ <span data-i18n="profile.light">Clair</span>
             </label>
             <label class="theme-option" id="opt-dark">
               <input type="radio" name="theme" value="dark" />
-              🌙 Sombre
+              🌙 <span data-i18n="profile.dark">Sombre</span>
             </label>
           </div>
         </label>
         <form id="form-password" class="form-column">
-          <label>Mot de passe actuel
+          <label><span data-i18n="profile.current_password">Mot de passe actuel</span>
             <input type="password" id="password-current" autocomplete="current-password" />
           </label>
-          <label>Nouveau mot de passe
+          <label><span data-i18n="profile.new_password">Nouveau mot de passe</span>
             <input type="password" id="password-new" autocomplete="new-password" minlength="6" />
           </label>
           <div id="profile-error" class="login-error hidden"></div>
-          <button type="submit" class="btn btn-primary">Changer le mot de passe</button>
+          <button type="submit" class="btn btn-primary" data-i18n="profile.change_password">Changer le mot de passe</button>
         </form>
       </div>
     </div>
@@ -168,24 +181,24 @@
   <div id="modal-amphore" class="modal hidden" data-modal="amphore">
     <div class="modal-box">
       <div class="modal-header">
-        <h2 id="modal-amphore-title">Nouvelle amphore</h2>
+        <h2 id="modal-amphore-title" data-i18n="amphore.new">Nouvelle amphore</h2>
         <button class="modal-close" data-close="amphore">✕</button>
       </div>
       <div class="modal-body">
         <form id="form-amphore" class="form-column">
-          <label>Nom
+          <label><span data-i18n="amphore.name">Nom</span>
             <input type="text" id="amphore-name" required />
           </label>
-          <label>Description
+          <label><span data-i18n="amphore.description">Description</span>
             <input type="text" id="amphore-description" />
           </label>
-          <label>Prompt système
+          <label><span data-i18n="amphore.prompt">Prompt système</span>
             <textarea id="amphore-prompt" rows="6" required></textarea>
           </label>
           <div id="amphore-error" class="login-error hidden"></div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-close="amphore">Annuler</button>
-            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" data-close="amphore" data-i18n="amphore.cancel">Annuler</button>
+            <button type="submit" class="btn btn-primary" data-i18n="amphore.save">Enregistrer</button>
           </div>
         </form>
       </div>
@@ -195,15 +208,15 @@
   <div id="modal-config" class="modal hidden" data-modal="config">
     <div class="modal-box modal-box-large">
       <div class="modal-header">
-        <h2>Config système</h2>
+        <h2 data-i18n="config.title">Config système</h2>
         <button class="modal-close" data-close="config">✕</button>
       </div>
       <div class="modal-body">
         <div id="config-panel" class="config-panel config-scroll"></div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn" data-close="config">Annuler</button>
-        <button type="button" id="btn-config-save" class="btn btn-primary">Sauvegarder</button>
+        <button type="button" class="btn" data-close="config" data-i18n="config.cancel">Annuler</button>
+        <button type="button" id="btn-config-save" class="btn btn-primary" data-i18n="config.save">Sauvegarder</button>
       </div>
     </div>
   </div>
@@ -211,28 +224,28 @@
   <div id="modal-admin" class="modal hidden" data-modal="admin">
     <div class="modal-box modal-box-large">
       <div class="modal-header">
-        <h2>Administration</h2>
+        <h2 data-i18n="admin.title">Administration</h2>
         <button class="modal-close" data-close="admin">✕</button>
       </div>
       <div class="modal-body">
         <div class="admin-tabs">
-          <button class="admin-tab active" data-admin-tab="users">Comptes</button>
-          <button class="admin-tab" data-admin-tab="amphores">Amphores globales</button>
+          <button class="admin-tab active" data-admin-tab="users" data-i18n="admin.accounts">Comptes</button>
+          <button class="admin-tab" data-admin-tab="amphores" data-i18n="admin.global_amphores">Amphores globales</button>
         </div>
 
         <div id="admin-panel-users" class="admin-panel">
           <form id="form-user-create" class="admin-form">
-            <input type="text" id="user-create-name" placeholder="Nom d'utilisateur" required />
-            <input type="password" id="user-create-password" placeholder="Mot de passe" minlength="6" required />
-            <button type="submit" class="btn btn-primary">Créer</button>
+            <input type="text" id="user-create-name" data-i18n-ph="admin.username_ph" placeholder="Nom d'utilisateur" required />
+            <input type="password" id="user-create-password" data-i18n-ph="admin.password_ph" placeholder="Mot de passe" minlength="6" required />
+            <button type="submit" class="btn btn-primary" data-i18n="admin.create">Créer</button>
           </form>
           <div id="admin-list-users" class="admin-list"></div>
         </div>
 
         <div id="admin-panel-amphores" class="admin-panel hidden">
-          <p class="modal-info">Gérez les amphores globales (créer / modifier / supprimer).</p>
+          <p class="modal-info" data-i18n="admin.manage_amphores">Gérez les amphores globales (créer / modifier / supprimer).</p>
           <div class="admin-form">
-            <button type="button" id="btn-amphore-global-create" class="btn btn-primary">＋ Nouvelle amphore globale</button>
+            <button type="button" id="btn-amphore-global-create" class="btn btn-primary">＋ <span data-i18n="admin.new_global_amphore">Nouvelle amphore globale</span></button>
           </div>
           <div id="admin-list-amphores" class="admin-list"></div>
         </div>

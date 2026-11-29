@@ -186,11 +186,11 @@ class Llm
             $detail = is_array($decoded) && isset($decoded['error']['message'])
                 ? (string) $decoded['error']['message']
                 : mb_substr($raw, 0, 300);
-            throw new \RuntimeException("Erreur LLM (HTTP $status) : $detail");
+            throw new \RuntimeException(Lang::t('llm.http_error', ['status' => $status, 'detail' => $detail]));
         }
         $message = $decoded['choices'][0]['message'] ?? null;
         if (!is_array($message)) {
-            throw new \RuntimeException('Réponse LLM malformée (pas de message).');
+            throw new \RuntimeException(Lang::t('llm.malformed_response'));
         }
         return $message;
     }

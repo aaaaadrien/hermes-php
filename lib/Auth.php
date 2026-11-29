@@ -44,17 +44,17 @@ class Auth
     {
         $username = trim($username);
         if ($username === '' || $password === '') {
-            return [false, "Nom d'utilisateur et mot de passe obligatoires."];
+            return [false, Lang::t('auth.username_password_required')];
         }
         if (strlen($password) < 6) {
-            return [false, 'Le mot de passe doit faire au moins 6 caractères.'];
+            return [false, Lang::t('auth.password_too_short')];
         }
 
         $con = Database::pdo();
         $exists = $con->prepare("SELECT 1 FROM users WHERE username = ?");
         $exists->execute([$username]);
         if ($exists->fetch() !== false) {
-            return [false, "Le compte « $username » existe déjà."];
+            return [false, Lang::t('auth.account_exists', ['username' => $username])];
         }
 
         [$h, $salt] = self::hashPassword($password);
@@ -62,7 +62,7 @@ class Auth
             "INSERT INTO users (username, password_hash, salt, created_at) VALUES (?, ?, ?, ?)"
         );
         $stmt->execute([$username, $h, $salt, time()]);
-        return [true, "Compte « $username » créé avec succès."];
+        return [true, Lang::t('auth.account_created', ['username' => $username])];
     }
 
     /**
@@ -113,7 +113,7 @@ class Auth
     public static function changePassword(int $userId, string $currentPassword, string $newPassword): array
     {
         if (strlen($newPassword) < 6) {
-            return [false, 'Le nouveau mot de passe doit faire au moins 6 caractères.'];
+            return [false, Lang::t('auth.new_password_too_short')];
         }
         $con = Database::pdo();
         $stmt = $con->prepare(
@@ -122,10 +122,10 @@ class Auth
         $stmt->execute([$userId]);
         $row = $stmt->fetch();
         if ($row === false) {
-            return [false, 'Compte introuvable.'];
+            return [false, Lang::t('auth.account_not_found')];
         }
         if ($row['auth_provider'] === 'oidc') {
-            return [false, 'Ce compte est géré via SSO (OIDC) : le mot de passe ne peut pas être changé ici.'];
+            return [false, Lang::t('auth.sso_password_change_not_allowed')];
         }
         // Verify first: a well-formed stored hash is 32 raw bytes
         // (PBKDF2-SHA256, binary) and the salt is 32 hex characters (16 bytes).
@@ -141,18 +141,18 @@ class Auth
         if (!$verified && $wellFormed) {
             // Well-formed credentials that do not match: the current password
             // is wrong — the update is refused.
-            return [false, 'Mot de passe actuel incorrect.'];
+            return [false, Lang::t('auth.wrong_current_password')];
         }
         [$hNew, $saltNew] = self::hashPassword($newPassword);
         $upd = $con->prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?");
         $upd->execute([$hNew, $saltNew, $userId]);
         if ($verified) {
-            return [true, 'Mot de passe modifié avec succès.'];
+            return [true, Lang::t('auth.password_changed')];
         }
         // Unverifiable credentials (corrupted hash or salt): the account would
         // be locked out for good, so the change is allowed as a recovery
         // (the caller already holds a valid session for this account).
-        return [true, 'Mot de passe modifié avec succès. (L\'ancien hash était corrompu.)'];
+        return [true, Lang::t('auth.password_changed_corrupt_hash')];
     }
 
     /**
@@ -164,22 +164,22 @@ class Auth
     public static function resetPassword(int $userId, string $newPassword): array
     {
         if (strlen($newPassword) < 6) {
-            return [false, 'Le nouveau mot de passe doit faire au moins 6 caractères.'];
+            return [false, Lang::t('auth.new_password_too_short')];
         }
         $con = Database::pdo();
         $stmt = $con->prepare("SELECT auth_provider FROM users WHERE id = ?");
         $stmt->execute([$userId]);
         $row = $stmt->fetch();
         if ($row === false) {
-            return [false, 'Compte introuvable.'];
+            return [false, Lang::t('auth.account_not_found')];
         }
         if ($row['auth_provider'] === 'oidc') {
-            return [false, 'Ce compte est géré via SSO (OIDC) : son mot de passe ne peut pas être réinitialisé ici.'];
+            return [false, Lang::t('auth.sso_password_reset_not_allowed')];
         }
         [$hNew, $saltNew] = self::hashPassword($newPassword);
         $upd = $con->prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?");
         $upd->execute([$hNew, $saltNew, $userId]);
-        return [true, 'Mot de passe réinitialisé avec succès.'];
+        return [true, Lang::t('auth.password_reset')];
     }
 
     /**
@@ -215,11 +215,11 @@ class Auth
         $exists = $con->prepare("SELECT 1 FROM users WHERE id = ?");
         $exists->execute([$userId]);
         if ($exists->fetch() === false) {
-            return [false, 'Compte introuvable.'];
+            return [false, Lang::t('auth.account_not_found')];
         }
         $upd = $con->prepare("UPDATE users SET is_admin = ? WHERE id = ?");
         $upd->execute([$isAdmin ? 1 : 0, $userId]);
-        return [true, 'Statut administrateur mis à jour.'];
+        return [true, Lang::t('auth.admin_updated')];
     }
 
     /**
@@ -240,12 +240,12 @@ class Auth
         $stmt->execute([$userId]);
         $target = $stmt->fetch();
         if ($target === false) {
-            return [false, 'Compte introuvable.'];
+            return [false, Lang::t('auth.account_not_found')];
         }
 
         if (!$isActive) {
             if ($actorId !== null && $actorId === $userId) {
-                return [false, 'Vous ne pouvez pas désactiver votre propre compte.'];
+                return [false, Lang::t('auth.cannot_deactivate_own_account')];
             }
             if ((bool) $target['is_admin']) {
                 $other = $con->prepare(
@@ -253,7 +253,7 @@ class Auth
                 );
                 $other->execute([$userId]);
                 if ($other->fetch() === false) {
-                    return [false, 'Impossible de désactiver ce compte : il doit rester au moins un administrateur actif.'];
+                    return [false, Lang::t('auth.cannot_deactivate_last_admin')];
                 }
             }
         }
@@ -264,7 +264,7 @@ class Auth
             $del = $con->prepare("DELETE FROM sessions WHERE user_id = ?");
             $del->execute([$userId]);
         }
-        return [true, $isActive ? 'Compte activé.' : 'Compte désactivé.'];
+        return [true, $isActive ? Lang::t('auth.account_activated') : Lang::t('auth.account_deactivated')];
     }
 
     /**
