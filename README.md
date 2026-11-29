@@ -276,8 +276,8 @@ The interface and every user-visible server message are available in **French** 
 
 ### Architecture (zero dependency, zero build)
 
-- **Client**: `public/assets/i18n/i18n.js` (runtime: `t()`, detection, `setLocale()`) + one dictionary per language — `fr.js` / `en.js` / `ru.js` — with flat keys (e.g. `chat.envoyer`). `fr` is loaded statically; the other dictionaries are injected on demand. Static elements are translated through `data-i18n*` attributes.
-- **Server**: `lib/Lang.php` (runtime: `Lang::t()`, `Lang::detect()`, `Lang::existe()`) + one dictionary per language — `lib/locales/{fr,en,ru}.php` — with flat keys (e.g. `chat.erreur_streaming`). A missing key falls back to French, then to the key itself.
+- **Client**: `public/assets/i18n/i18n.js` (runtime: `t()`, detection, `setLocale()`) + one dictionary per language — `fr.js` / `en.js` / `ru.js` — with flat keys (e.g. `chat.send`). `fr` is loaded statically; the other dictionaries are injected on demand. Static elements are translated through `data-i18n*` attributes.
+- **Server**: `lib/Lang.php` (runtime: `Lang::t()`, `Lang::detect()`, `Lang::existe()`) + one dictionary per language — `lib/locales/{fr,en,ru}.php` — with flat keys (e.g. `chat.streaming_error`). A missing key falls back to French, then to the key itself.
 - Key parity between the three dictionaries is enforced by `php tests/test_lang.php` and `node tests/test_i18n.js`.
 
 ### Adding a language
@@ -289,6 +289,33 @@ The interface and every user-visible server message are available in **French** 
 ### Language of the LLM's responses
 
 The UI language does **not** force the language the model answers in: the response language is driven by the **system prompt** (`agent.system_prompt` in `data/config.php`, default: *"Tu es Hermes, un assistant utile. Réponds en français."*). To make the model answer in another language, change that prompt — or use an amphora whose system prompt is written in the target language.
+
+## Multilingue (fr / en / ru)
+
+L'interface et tous les messages serveur visibles par l'utilisateur sont disponibles en **français** (par défaut), **anglais** et **russe**.
+
+### Choix de la langue
+
+- **Première visite** : la langue du navigateur (`navigator.languages`) est utilisée, par préfixe à 2 lettres.
+- **Ensuite** : le choix de l'utilisateur est mémorisé dans `localStorage` (`hermes_lang`) et est prioritaire.
+- Le sélecteur à drapeaux dans l'en-tête (🇫🇷 / 🇬🇧 / 🇷🇺) change la langue immédiatement (re-rendu de l'interface, sans rechargement).
+- Chaque requête API envoie le `lang` courant (2 lettres). Côté serveur, l'ordre de résolution est : paramètre `lang` explicite > en-tête `Accept-Language` (q-weights, préfixe à 2 lettres) > repli français.
+
+### Architecture (zéro dépendance, zéro build)
+
+- **Client** : `public/assets/i18n/i18n.js` (runtime : `t()`, détection, `setLocale()`) + un dictionnaire par langue — `fr.js` / `en.js` / `ru.js` — à clés plates (ex. `chat.send`). `fr` est chargé statiquement ; les autres dictionnaires sont injectés à la demande. Les éléments statiques sont traduits via les attributs `data-i18n*`.
+- **Serveur** : `lib/Lang.php` (runtime : `Lang::t()`, `Lang::detect()`, `Lang::existe()`) + un dictionnaire par langue — `lib/locales/{fr,en,ru}.php` — à clés plates (ex. `chat.streaming_error`). Une clé manquante replie sur le français, puis sur la clé elle-même.
+- La parité des clés entre les trois dictionnaires est vérifiée par `php tests/test_lang.php` et `node tests/test_i18n.js`.
+
+### Ajouter une langue
+
+1. **Serveur** : copier `lib/locales/fr.php` vers `lib/locales/xx.php`, traduire les valeurs (mêmes clés, mêmes placeholders `{var}`), et ajouter `xx` à `Lang::SUPPORTED` dans `lib/Lang.php`.
+2. **Client** : copier `public/assets/i18n/fr.js` vers `public/assets/i18n/xx.js` (mêmes clés), ajouter `xx` à `SUPPORTED` dans `i18n.js`, et ajouter un `<option value="xx">` dans `#select-langue` de `public/index.html`.
+3. Lancer `php tests/test_lang.php` et `node tests/test_i18n.js` pour vérifier la parité.
+
+### Langue des réponses du LLM
+
+La langue de l'interface n'impose **pas** la langue des réponses du modèle : la langue de réponse est pilotée par le **prompt système** (`agent.system_prompt` dans `data/config.php`, défaut : *"Tu es Hermes, un assistant utile. Réponds en français."*). Pour faire répondre le modèle dans une autre langue, modifier ce prompt — ou utiliser une amphore dont le prompt système est écrit dans la langue cible.
 
 ## Amphorae: custom system contexts
 
