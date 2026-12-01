@@ -441,10 +441,19 @@ Example of an Apache vhost in **`/etc/httpd/conf.d/hermes.conf`**: port 80 redir
     ServerName hermes.linuxtricks.fr
     DocumentRoot /var/www/hermes
 
+    # SSE streaming (chat / video transcription): see the
+    # "SSE streaming" section below.
+    ProxyTimeout 7200
+    TimeOut 2000
+
     <Directory /var/www/hermes>
         AllowOverride All
         Require all granted
     </Directory>
+
+    # SSE streaming: reverse proxy of the dynamic routes with
+    # flushpackets=on (see the "SSE streaming" section below).
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
 
     SSLEngine on
     SSLCertificateFile      /etc/pki/tls/certs/hermes.linuxtricks.fr.crt
@@ -457,6 +466,31 @@ _Notes:_
 - Requires `mod_ssl` (`Listen 443` is enabled by default once mod_ssl is installed).
 - Adjust the `SSLCertificate*` paths to your setup — with Let's Encrypt / `certbot --apache`, they are managed automatically (`/etc/letsencrypt/live/hermes.linuxtricks.fr/fullchain.pem` and `privkey.pem`).
 - Once behind HTTPS, update the `oidc` section accordingly: `'redirect_uri' => 'https://hermes.linuxtricks.fr/'`.
+
+#### SSE streaming (chat, video transcription)
+
+The chat and video transcription (YouTube, ...) rely on **SSE streaming**: the server sends events as they happen, with long phases **with no data at all** (LLM tool-detection call, yt-dlp download, ffmpeg normalization, whisper transcription). Behind Apache + php-fpm, these silences cause two problems:
+
+1. **`ProxyTimeout`** (mod_proxy, default **5 s**) : Apache cuts the connection to php-fpm as soon as there is more than 5 s without data.
+2. **`flushpackets`** (mod_proxy_fcgi, default **off**) — by default, the FCGI module buffers the whole response before forwarding it to the browser: all SSE events only arrive at the end of the request. `flushpackets=on` inserts a flush after every FCGI packet, so events are streamed as they happen.
+
+```apache
+<VirtualHost *:443>
+    ...
+    ProxyTimeout 7200
+    TimeOut 2000
+
+    # SSE streaming:
+    # - the regex covers the dynamic routes with or without a subdirectory base (/api/…, /hermes-php/api/…);
+    # - the target is the FULL path of index.php (the app routes on REQUEST_URI, not on SCRIPT_NAME);
+    # - flushpackets=on: worker parameter
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
+</VirtualHost>
+```
+
+On the **php-fpm** side, make sure `request_terminate_timeout` is `0` (unlimited, the default) in the pool (`/etc/php-fpm.d/www.conf` or `/etc/php/x.y/fpm/pool.d/www.conf`), otherwise long transcriptions are killed.
+
+> _Note: with `php -S` (dev mode, `web.sh`) none of these settings are needed — there is no proxy layer between PHP and the browser._
 
 #### SELinux (RHEL / Fedora / CentOS)
 

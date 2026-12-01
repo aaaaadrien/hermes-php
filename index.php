@@ -1682,7 +1682,12 @@ function appBasePath(Config $conf): string
     if ($fromConf !== '' && preg_match('#^(/[^/]+)+/?$#', $fromConf)) {
         $base = $fromConf;
     } else {
-        $base = dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
+        $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php');
+        if (preg_match('#^(.*?)/(api/(?!index\.php$).+|oidc/callback)$#', $script, $m)) {
+            $base = $m[1];
+        } else {
+            $base = dirname($script);
+        }
     }
     $base = rtrim($base, '/');
     if ($base !== '' && !str_starts_with($base, '/')) {

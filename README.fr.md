@@ -385,10 +385,19 @@ Exemple de virtual host Apache dans **`/etc/httpd/conf.d/hermes.conf`** : le por
     ServerName hermes.linuxtricks.fr
     DocumentRoot /var/www/hermes
 
+    # Streaming SSE (chat / transcription vidéo) : voir la section
+    # « Streaming SSE » juste en dessous.
+    ProxyTimeout 7200
+    TimeOut 2000
+
     <Directory /var/www/hermes>
         AllowOverride All
         Require all granted
     </Directory>
+
+    # Streaming SSE : reverse-proxy des routes dynamiques avec
+    # flushpackets=on (cf. section « Streaming SSE » ci-dessous).
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
 
     SSLEngine on
     SSLCertificateFile      /etc/pki/tls/certs/hermes.linuxtricks.fr.crt
@@ -401,6 +410,31 @@ _Notes :_
 - Nécessite `mod_ssl` (la directive `Listen 443` est activée par défaut une fois mod_ssl installé).
 - Ajustez les chemins `SSLCertificate*` à votre installation — avec Let's Encrypt / `certbot --apache`, ils sont gérés automatiquement (`/etc/letsencrypt/live/hermes.linuxtricks.fr/fullchain.pem` et `privkey.pem`).
 - Une fois derrière HTTPS, mettez à jour la section `oidc` en conséquence : `'redirect_uri' => 'https://hermes.linuxtricks.fr/'`.
+
+#### Streaming SSE (chat, transcription vidéo)
+
+Le chat et la transcription de vidéos (YouTube, ...) reposent sur du **streaming SSE** : le serveur envoie des événements au fil de l'eau, avec de longues phases **sans aucune donnée** (appel LLM de détection d'outil, téléchargement yt-dlp, normalisation ffmpeg, transcription whisper). Derrière Apache + php-fpm, ces silences provoquent deux problèmes :
+
+1. **`ProxyTimeout`** (mod_proxy, défaut **5 s**) : Apache coupe la connexion vers php-fpm dès qu'il y a plus de 5 s sans données
+2. **`flushpackets`** (mod_proxy_fcgi, défaut **off**) : par défaut, le module FCGI bufferise la réponse complète avant de la transmettre au navigateur : tous les événements SSE n'arrivent qu'à la fin de la requête. `flushpackets=on` insère un flush après chaque paquet FCGI, les événements transitent donc au fil de l'eau.
+
+```apache
+<VirtualHost *:443>
+    ...
+    ProxyTimeout 7200
+    TimeOut 2000
+
+    # Streaming SSE :
+    # - la regex couvre les routes dynamiques avec ou sans base de sous-répertoire (/api/…, /hermes-php/api/…) ;
+    # - la cible est le chemin COMPLET de index.php (l'app route sur REQUEST_URI, pas sur SCRIPT_NAME) ;
+    # - flushpackets=on : paramètre de worker
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
+</VirtualHost>
+```
+
+Côté **php-fpm**, vérifier que `request_terminate_timeout` vaut `0` (illimité, c'est le défaut) dans le pool (`/etc/php-fpm.d/www.conf` ou `/etc/php/x.y/fpm/pool.d/www.conf`), sinon les longues transcriptions sont tuées.
+
+> _Note : avec `php -S` (mode dev, `web.sh`) aucun de ces réglages n'est nécessaire — il n'y a pas de couche proxy entre PHP et le navigateur._
 
 #### SELinux (RHEL / Fedora / CentOS)
 
