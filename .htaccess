@@ -8,6 +8,10 @@ Options -Indexes
     # Refus de l'accès direct : données, code et fichiers cachés
     # (avant la règle qui sert les fichiers existants).
     RewriteRule ^(data|vendor|tests|ressources)(/|$) - [F,L]
+
+    # Let's Encrypt 
+    RewriteRule ^\.well-known/acme-challenge/ - [L]
+
     RewriteRule ^\. - [F,L]
 
     # Ne pas réécrire les fichiers/dossiers existants (assets de la SPA...).
