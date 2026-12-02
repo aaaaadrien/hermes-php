@@ -18,6 +18,7 @@ use Hermes\OidcException;
 use Hermes\Database;
 use Hermes\Amphores;
 use Hermes\Conversations;
+use Hermes\Shares;
 use Hermes\Llm;
 use Hermes\Lang;
 use Hermes\RequestAbortedException;
@@ -488,6 +489,68 @@ function routeConversationsDelete(Config $conf, ?array $user, int $id): never
         json_err($msg, 404);
     }
     json_out(['ok' => true, 'message' => $msg]);
+}
+
+// ---------------------------------------------------------------------------
+// API — Share (view-only sharing of a conversation)
+// ---------------------------------------------------------------------------
+
+/**
+ * Sub-route: /api/conversations/{id}/share (GET/POST/DELETE).
+ * GET: current active share or 404. POST: create (409 if one is
+ * already active). DELETE: revoke. Owner only.
+ */
+function routeConversationShare(string $methode, ?array $user, int $id): never
+{
+    if ($user === null) {
+        json_err(Lang::t('share.not_found'), 404);
+    }
+    if ($methode === 'GET') {
+        $partage = Shares::get($id, (int) $user['id']);
+        if ($partage === null) {
+            json_err(Lang::t('share.not_found'), 404);
+        }
+        json_out([
+            'active' => true,
+            'token' => $partage['token'],
+            'url' => '/share/' . $partage['token'],
+            'created_at' => $partage['created_at'],
+        ]);
+    }
+    if ($methode === 'POST') {
+        if (Shares::get($id, (int) $user['id']) !== null) {
+            json_err(Lang::t('share.already_active'), 409);
+        }
+        [$ok, $msg, $token] = Shares::create($id, (int) $user['id']);
+        if (!$ok) {
+            json_err($msg, 404);
+        }
+        json_out([
+            'ok' => true,
+            'message' => $msg,
+            'token' => $token,
+            'url' => '/share/' . $token,
+        ]);
+    }
+    if ($methode === 'DELETE') {
+        [$ok, $msg] = Shares::revoke($id, (int) $user['id']);
+        if (!$ok) {
+            json_err($msg, 404);
+        }
+        json_out(['ok' => true, 'message' => $msg]);
+    }
+    json_err(Lang::t('api.unknown_route', ['methode' => $methode, 'path' => '/api/conversations/' . $id . '/share']), 404);
+}
+
+/** Route: GET /api/share/{token} — shared conversation (public, view-only). */
+function routeShareJson(string $token): never
+{
+    $donnees = Shares::loadByToken($token);
+    if ($donnees === null) {
+        json_err(Lang::t('share.invalid'), 404);
+    }
+    header('Cache-Control: no-store');
+    json_out($donnees);
 }
 
 // ---------------------------------------------------------------------------
@@ -1341,6 +1404,10 @@ function routeApi(Config $conf, string $methode, string $path): never
     if ($ressource === 'config' && $methode === 'GET') {
         routeConfig($conf, $user);
     }
+    // Public share payload (no session): /api/share/{token}.
+    if ($ressource === 'share' && $methode === 'GET' && $sous !== '') {
+        routeShareJson($sous);
+    }
 
     // --- Protected routes: authentication required in userpass mode ---
     // (in none mode, returns null = anonymous and continues)
@@ -1371,6 +1438,10 @@ function routeApi(Config $conf, string $methode, string $path): never
 
     // --- Conversations ---
     if ($ressource === 'conversations') {
+        // Share sub-route: /api/conversations/{id}/share (GET/POST/DELETE).
+        if (($parts[3] ?? '') === 'share') {
+            routeConversationShare($methode, $requiredUser, (int) $sous);
+        }
         if ($methode === 'GET' && $sous === '') {
             routeConversationsList($conf, $requiredUser);
         }
@@ -1665,6 +1736,100 @@ function serveSpa(string $path, string $base = ''): never
     exit;
 }
 
+/**
+ * Route: GET /share/{token} — public page of a shared conversation
+ * (view-only, no session required). Serves a minimal HTML page that
+ * loads share.js (fetching /api/share/{token}). Unknown or revoked
+ * token: a generic 404 page (no information leakage between the two
+ * cases).
+ */
+function routeSharePage(string $base, string $token): never
+{
+    $locale = Lang::detect($_GET['lang'] ?? '', $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+    $valide = Shares::loadByToken($token) !== null;
+    header('Cache-Control: no-store');
+    $html = $valide ? sharePageHtml($locale) : sharePageHtml404($locale);
+    // The <base> tag makes the page's relative URLs (assets, api/…)
+    // resolve against the app root, whatever the hosting depth.
+    $remplace = 0;
+    $html = str_replace(
+        '<head>',
+        "<head>\n  <base href=\"" . htmlspecialchars($base . '/', ENT_QUOTES) . '" />',
+        $html,
+        $remplace
+    );
+    http_response_code($valide ? 200 : 404);
+    header('Content-Type: text/html; charset=utf-8');
+    echo $html;
+    exit;
+}
+
+/** Read-only share page (valid token). The transcript is rendered by share.js. */
+function sharePageHtml(string $locale): string
+{
+    $titre = htmlspecialchars(Lang::t('share.page_title'), ENT_QUOTES);
+    return '<!DOCTYPE html>
+<html lang="' . $locale . '">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>' . $titre . '</title>
+  <link rel="stylesheet" href="assets/hermes.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><text y=\'.9em\' font-size=\'90\'>📜</text></svg>" />
+  <script src="assets/i18n/i18n.js"></script>
+  <script src="assets/i18n/fr.js"></script>
+  <script src="assets/i18n/loader.js"></script>
+</head>
+<body class="share-body">
+  <main class="share-page">
+    <header class="share-header">
+      <div class="share-logo">📜</div>
+      <div class="share-header-text">
+        <h1 data-i18n="share.page_title">' . $titre . '</h1>
+        <span class="share-badge" data-i18n="share.view_only">' . htmlspecialchars(Lang::t('share.view_only'), ENT_QUOTES) . '</span>
+      </div>
+    </header>
+    <div class="share-conv" id="share-conv">
+      <h2 class="share-conv-title" id="share-conv-title"></h2>
+      <div class="share-conv-date" id="share-conv-date"></div>
+    </div>
+    <div class="chat-messages share-messages" id="share-messages">
+      <div class="share-loading" data-i18n="share.loading">' . htmlspecialchars(Lang::t('share.loading'), ENT_QUOTES) . '</div>
+    </div>
+  </main>
+  <!-- Fin de body : le DOM est prêt quand share.js démarre (même pour
+       la locale fr, dont le dictionnaire est statique et dont le boot
+       i18n est donc synchrone au parse du script). md.js précède
+       share.js (esc/mdInline/renderMarkdown). -->
+  <script src="assets/md.js"></script>
+  <script src="assets/share.js"></script>
+</body>
+</html>';
+}
+
+/** Generic 404 page (unknown or revoked token) — no JavaScript needed. */
+function sharePageHtml404(string $locale): string
+{
+    $titre = htmlspecialchars(Lang::t('share.page_not_found'), ENT_QUOTES);
+    return '<!DOCTYPE html>
+<html lang="' . $locale . '">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>' . $titre . '</title>
+  <link rel="stylesheet" href="assets/hermes.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><text y=\'.9em\' font-size=\'90\'>📜</text></svg>" />
+</head>
+<body class="share-body">
+  <div class="share-404">
+    <div class="share-404-icon">🔒</div>
+    <h1>' . $titre . '</h1>
+    <p>' . htmlspecialchars(Lang::t('share.page_not_found_detail'), ENT_QUOTES) . '</p>
+  </div>
+</body>
+</html>';
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -1683,7 +1848,7 @@ function appBasePath(Config $conf): string
         $base = $fromConf;
     } else {
         $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php');
-        if (preg_match('#^(.*?)/(api/(?!index\.php$).+|oidc/callback)$#', $script, $m)) {
+        if (preg_match('#^(.*?)/(api/(?!index\.php$).+|oidc/callback|share/[a-f0-9]{32})$#', $script, $m)) {
             $base = $m[1];
         } else {
             $base = dirname($script);
@@ -1714,6 +1879,11 @@ function main(): void
     // Callback OIDC (hors /api).
     if ($path === '/oidc/callback') {
         routeOidcCallback($conf, $base);
+    }
+
+    // Public share page (view-only, no session): /share/{token}.
+    if (preg_match('#^/share/([a-f0-9]{32})$#', $path, $mShare)) {
+        routeSharePage($base, $mShare[1]);
     }
 
     // API.

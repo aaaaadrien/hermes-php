@@ -223,6 +223,20 @@ return [
     'oidc.authorization_url_failed' => 'Cannot build the OIDC authorization URL.',
 
     // ------------------------------------------------------------------
+    // Conversation sharing (view-only)
+    // ------------------------------------------------------------------
+    'share.created' => 'Share link created.',
+    'share.revoked' => 'Share revoked.',
+    'share.not_found' => 'No active share for this conversation.',
+    'share.already_active' => 'This conversation is already shared.',
+    'share.invalid' => 'Share not found or revoked.',
+    'share.page_title' => 'Shared conversation',
+    'share.page_not_found' => 'Share not found or revoked',
+    'share.page_not_found_detail' => 'This link is no longer valid or never existed.',
+    'share.view_only' => 'Read-only',
+    'share.loading' => 'Loading…',
+
+    // ------------------------------------------------------------------
     // Tools (execution)
     // ------------------------------------------------------------------
     'tool.error' => '⚠️ Error in tool “{nom}”: {msg}',

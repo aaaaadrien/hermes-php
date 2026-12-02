@@ -7,7 +7,8 @@
    Vérifie :
    1. Les 3 dictionnaires JS (fr/en/ru) ont EXACTEMENT les mêmes clés.
    2. Toutes les clés appelées dans hermes.js via t('...') existent.
-   3. Toutes les clés des attributs data-i18n* dans index.html existent.
+   3. Toutes les clés des attributs data-i18n* dans index.html et
+      index.php (page de partage générée) existent.
    4. Les placeholders {var} des valeurs utilisées avec des variables
       sont couverts par les variables passées.
    Usage : node tests/test_i18n.js
@@ -57,23 +58,26 @@ for (const loc of LOCALES) {
   ok(vides.length === 0, loc + ' : aucune valeur vide' + (vides.length ? ' → ' + vides.join(', ') : ''));
 }
 
-// ---------- 3. Clés appelées dans hermes.js ----------
-section('Clés t() de hermes.js');
-const js = fs.readFileSync(path.join(RACINE, 'public', 'assets', 'hermes.js'), 'utf8');
+// ---------- 3. Clés appelées dans hermes.js et share.js ----------
+section('Clés t() de hermes.js et share.js');
 const appels = new Map(); // clé → Set de variables passées
 const reAppel = /[^A-Za-z0-9_$]t\(\s*'([^']+)'\s*(,\s*\{([^}]*)\})?\s*\)/g;
 let m;
-while ((m = reAppel.exec(js)) !== null) {
-  const cle = m[1];
-  const vars = {};
-  if (m[3]) {
-    for (const vm of m[3].matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g)) vars[vm[1]] = true;
+for (const fichier of ['hermes.js', 'share.js']) {
+  const js = fs.readFileSync(path.join(RACINE, 'public', 'assets', fichier), 'utf8');
+  reAppel.lastIndex = 0; // la regex est réutilisée entre fichiers
+  while ((m = reAppel.exec(js)) !== null) {
+    const cle = m[1];
+    const vars = {};
+    if (m[3]) {
+      for (const vm of m[3].matchAll(/([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g)) vars[vm[1]] = true;
+    }
+    if (!appels.has(cle)) appels.set(cle, new Set());
+    for (const v of Object.keys(vars)) appels.get(cle).add(v);
   }
-  if (!appels.has(cle)) appels.set(cle, new Set());
-  for (const v of Object.keys(vars)) appels.get(cle).add(v);
 }
 const toutesOk = LOCALES.every((loc) => [...appels.keys()].every((k) => k in dicts[loc]));
-ok(appels.size > 0, appels.size + ' clés distinctes appelées dans hermes.js');
+ok(appels.size > 0, appels.size + ' clés distinctes appelées dans hermes.js et share.js');
 ok(toutesOk, 'toutes les clés appelées existent dans les 3 dictionnaires'
   + (toutesOk ? '' : ' → ' + [...appels.keys()].filter((k) => !LOCALES.every((loc) => k in dicts[loc])).join(', ')));
 
@@ -91,12 +95,21 @@ for (const [cle, passed] of appels) {
 }
 ok(phOk, 'tous les placeholders sont couverts' + (phOk ? '' : ' → ' + phDetails.join('; ')));
 
-// ---------- 4. Attributs data-i18n* de index.html ----------
-section('Attributs data-i18n* de index.html');
-const html = fs.readFileSync(path.join(RACINE, 'public', 'index.html'), 'utf8');
+// ---------- 4. Attributs data-i18n* de index.html et index.php ----------
+// index.php est scanné aussi : la page de partage publique
+// (/share/{token}) y est générée dynamiquement (sharePageHtml)
+// avec ses propres attributs data-i18n, absents de index.html.
+section('Attributs data-i18n* de index.html et index.php');
 const reAttr = /data-i18n(?:-ph|-title|-aria)?="([^"]+)"/g;
 const clesHtml = new Set();
-while ((m = reAttr.exec(html)) !== null) clesHtml.add(m[1]);
+for (const fichier of [
+  path.join(RACINE, 'public', 'index.html'),
+  path.join(RACINE, 'index.php'),
+]) {
+  const contenu = fs.readFileSync(fichier, 'utf8');
+  reAttr.lastIndex = 0; // la regex est réutilisée entre fichiers
+  while ((m = reAttr.exec(contenu)) !== null) clesHtml.add(m[1]);
+}
 ok(clesHtml.size > 0, clesHtml.size + ' attributs data-i18n* trouvés');
 const htmlOk = LOCALES.every((loc) => [...clesHtml].every((k) => k in dicts[loc]));
 ok(htmlOk, 'toutes les clés HTML existent dans les 3 dictionnaires'

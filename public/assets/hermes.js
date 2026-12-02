@@ -52,8 +52,8 @@ let theme = 'light';            // thème actuel
 
 // ============================ Utilitaires ============================
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s == null ? '' : s)
-  .replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// esc() / mdInline() / renderMarkdown() vivent dans assets/md.js
+// (partagés avec la page de partage en lecture seule).
 
 /** Libellés localisés des niveaux de raisonnement (clés → t()). */
 function labelsRaisonnement() {
@@ -157,86 +157,6 @@ async function changerTheme(t) {
     await api('api/profile', { method: 'PUT', body: { theme: t } });
     appliquerTheme(t);
   } catch (e) { toast(t('toast.theme_error')); }
-}
-
-// ============================ Markdown (sécurisé) ============================
-function mdInline(s) {
-  s = s.replace(/`([^`]+)`/g, '<code class="code-inline">$1</code>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g,
-    (m, label, url) =>
-      url.startsWith('/')
-        ? '<a href="' + url.replace(/^\//, '') + '" download>' + label + '</a>'
-        : '<a href="' + url + '" target="_blank" rel="noopener">' + label + '</a>');
-  return s;
-}
-
-function renderMarkdown(text) {
-  if (text == null) return '';
-  const lignes = esc(String(text)).split('\n');
-  const out = [];
-  let enCode = false, codeBuf = [], enListe = false, enPara = false, enTable = false;
-  let tableBuf = [];
-
-  const fermerPara = () => { if (enPara) { out.push('</p>'); enPara = false; } };
-  const fermerListe = () => { if (enListe) { out.push('</ul>'); enListe = false; } };
-  const fermerTable = () => {
-    if (enTable && tableBuf.length >= 3) {
-      // Premier ligne = en-tête, deuxième = séparateur, restantes = données
-      const enTete = tableBuf[0].split('|').filter(c => c.trim() !== '').map(c => '<th>' + c.trim() + '</th>').join('');
-      const lignesData = tableBuf.slice(2).map(ligne => {
-        const cellules = ligne.split('|').filter(c => c.trim() !== '').map(c => '<td>' + c.trim() + '</td>').join('');
-        return '<tr>' + cellules + '</tr>';
-      });
-      out.push('<table><thead><tr>' + enTete + '</tr></thead><tbody>' + lignesData.join('') + '</tbody></table>');
-    }
-    enTable = false;
-    tableBuf = [];
-  };
-
-  for (const brut of lignes) {
-    if (brut.trim().startsWith('```')) {
-      fermerPara(); fermerListe(); fermerTable();
-      if (!enCode) { enCode = true; codeBuf = []; }
-      else { out.push('<pre class="code-block"><code>' + codeBuf.join('\n') + '</code></pre>'); enCode = false; }
-      continue;
-    }
-    if (enCode) { codeBuf.push(brut); continue; }
-
-    // Détection de tableau : ligne commençant par |
-    if (brut.trim().startsWith('|') && brut.trim().endsWith('|')) {
-      fermerPara(); fermerListe();
-      enTable = true;
-      tableBuf.push(brut.trim());
-      continue;
-    }
-    // Si on était dans un tableau et que la ligne ne commence pas par |, on ferme le tableau
-    if (enTable) {
-      fermerTable();
-    }
-
-    const ligne = brut;
-    let m;
-    if ((m = ligne.match(/^(#{1,6})\s+(.*)$/))) {
-      fermerPara(); fermerListe();
-      const n = m[1].length;
-      out.push('<h' + n + '>' + mdInline(m[2]) + '</h' + n + '>');
-    } else if ((m = ligne.match(/^\s*[-*]\s+(.*)$/))) {
-      fermerPara();
-      if (!enListe) { out.push('<ul>'); enListe = true; }
-      out.push('<li>' + mdInline(m[1]) + '</li>');
-    } else if (ligne.trim() === '') {
-      fermerPara(); fermerListe();
-    } else {
-      fermerListe();
-      if (!enPara) { out.push('<p>'); enPara = true; } else { out.push('<br>'); }
-      out.push(mdInline(ligne));
-    }
-  }
-  if (enCode) out.push('<pre class="code-block"><code>' + codeBuf.join('\n') + '</code></pre>');
-  fermerTable(); fermerPara(); fermerListe();
-  return out.join('');
 }
 
 // ============================ Initialisation ============================
@@ -486,11 +406,13 @@ function rendreConvListe() {
       '<span class="conv-item-title">' + esc(c.titre || t('conv.new')) + '</span>'
       + '<span class="conv-item-actions">'
       + '<button data-action="rename" title="' + t('conv.rename') + '">✏️</button>'
+      + '<button data-action="share" title="' + t('share.btn') + '">🔗</button>'
       + '<button data-action="delete" title="' + t('conv.delete') + '">🗑</button>'
       + '</span>';
     item.addEventListener('click', (e) => {
       if (e.target.dataset.action === 'delete') { supprimerConversation(c.id); return; }
       if (e.target.dataset.action === 'rename') { renommerConversation(c.id, c.titre || t('conv.new')); return; }
+      if (e.target.dataset.action === 'share') { ouvrirModalePartage(c.id); return; }
       ouvrirConversation(c.id);
     });
     liste.appendChild(item);
@@ -583,6 +505,84 @@ async function renommerConversation(id, ancienTitre) {
 function viderChat() {
   const zone = $('chat-messages');
   zone.innerHTML = '<div class="conv-empty" id="conv-empty"><div class="conv-empty-icon">📜</div><p>' + t('chat.empty') + '</p></div>';
+}
+
+// ============================ Partage (lecture seule) ============================
+// 1 lien opaque par conversation, révocable. La page publique
+// /share/{token} est rendue par le serveur (share.js, sans session).
+let partageConvId = null;
+
+/** Ouvre la modale de partage et récupère l'état (lien actif ou non). */
+async function ouvrirModalePartage(convId) {
+  partageConvId = convId;
+  $('share-link').value = '';
+  $('share-state-loading').classList.remove('hidden');
+  $('share-state-none').classList.add('hidden');
+  $('share-state-active').classList.add('hidden');
+  ouvrirModale('partage');
+  try {
+    const part = await api('api/conversations/' + convId + '/share');
+    montrerPartageActif(part.url);
+  } catch (e) {
+    montrerPartageInactif();
+  }
+}
+
+function montrerPartageActif(url) {
+  $('share-state-loading').classList.add('hidden');
+  $('share-state-none').classList.add('hidden');
+  $('share-state-active').classList.remove('hidden');
+  $('share-link').value = location.origin + url;
+}
+
+function montrerPartageInactif() {
+  $('share-state-loading').classList.add('hidden');
+  $('share-state-active').classList.add('hidden');
+  $('share-state-none').classList.remove('hidden');
+}
+
+/** Crée le lien de partage (POST) et l'affiche. */
+async function partagerConversation() {
+  const btn = $('btn-share-generate');
+  btn.disabled = true;
+  try {
+    const part = await api('api/conversations/' + partageConvId + '/share', { method: 'POST' });
+    montrerPartageActif(part.url);
+    toast(part.message || t('share.created'));
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/** Copie le lien dans le presse-papiers (repli : sélection du champ). */
+async function copierLienPartage() {
+  const champ = $('share-link');
+  if (!champ.value) return;
+  try {
+    await navigator.clipboard.writeText(champ.value);
+    toast(t('share.copied'));
+  } catch (e) {
+    champ.select();
+    toast(t('share.copy'));
+  }
+}
+
+/** Révoque le lien (DELETE) : le token devient immédiatement inactif. */
+async function revoquerPartage() {
+  if (!confirm(t('share.revoke_confirm'))) return;
+  const btn = $('btn-share-revoke');
+  btn.disabled = true;
+  try {
+    const res = await api('api/conversations/' + partageConvId + '/share', { method: 'DELETE' });
+    toast(res.message || t('share.revoked'));
+    montrerPartageInactif();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ============================ Amphores ============================
@@ -1624,6 +1624,11 @@ function lierEvenements() {
   // Modales
   document.querySelectorAll('[data-close]').forEach((b) =>
     b.addEventListener('click', () => fermerModale(b.dataset.close)));
+
+  // Partage (lecture seule)
+  $('btn-share-generate').addEventListener('click', partagerConversation);
+  $('btn-share-copy').addEventListener('click', copierLienPartage);
+  $('btn-share-revoke').addEventListener('click', revoquerPartage);
 
   // Admin
   $('form-user-create').addEventListener('submit', creerUser);

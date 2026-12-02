@@ -205,6 +205,34 @@
     </div>
   </div>
 
+  <!-- Partage de conversation (lecture seule) : 1 lien par conversation,
+       révocable. États : chargement → pas de lien (générer) / lien actif
+       (copier / révoquer). -->
+  <div id="modal-partage" class="modal hidden" data-modal="partage">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 data-i18n="share.modal_title">Partager la conversation</h2>
+        <button class="modal-close" data-close="partage">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="share-state-loading" class="modal-info" data-i18n="config.loading">Chargement…</div>
+        <div id="share-state-none" class="form-column hidden">
+          <p class="modal-info" data-i18n="share.not_shared">Cette conversation n'est pas encore partagée.</p>
+          <button type="button" id="btn-share-generate" class="btn btn-primary">🔗 <span data-i18n="share.generate">Générer le lien</span></button>
+        </div>
+        <div id="share-state-active" class="form-column hidden">
+          <label><span data-i18n="share.link_label">Lien de partage (lecture seule) :</span>
+            <input type="text" id="share-link" class="share-link-box" readonly />
+          </label>
+          <div class="modal-footer">
+            <button type="button" id="btn-share-copy" class="btn btn-secondary" data-i18n="share.copy">Copier</button>
+            <button type="button" id="btn-share-revoke" class="btn btn-danger" data-i18n="share.revoke">Révoquer le lien</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-config" class="modal hidden" data-modal="config">
     <div class="modal-box modal-box-large">
       <div class="modal-header">
@@ -255,6 +283,9 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <!-- md.js : rendu markdown partagé (app + page de partage), doit
+       précéder hermes.js qui utilise esc/mdInline/renderMarkdown. -->
+  <script src="assets/md.js"></script>
   <script src="assets/hermes.js"></script>
 </body>
 </html>

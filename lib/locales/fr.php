@@ -223,6 +223,20 @@ return [
     'oidc.authorization_url_failed' => 'Impossible de construire l\'URL d\'autorisation OIDC.',
 
     // ------------------------------------------------------------------
+    // Partage de conversations (lecture seule)
+    // ------------------------------------------------------------------
+    'share.created' => 'Lien de partage créé.',
+    'share.revoked' => 'Partage révoqué.',
+    'share.not_found' => 'Aucun partage actif pour cette conversation.',
+    'share.already_active' => 'Cette conversation est déjà partagée.',
+    'share.invalid' => 'Partage introuvable ou révoqué.',
+    'share.page_title' => 'Conversation partagée',
+    'share.page_not_found' => 'Partage introuvable ou révoqué',
+    'share.page_not_found_detail' => 'Ce lien n\'est plus valide ou n\'a jamais existé.',
+    'share.view_only' => 'Lecture seule',
+    'share.loading' => 'Chargement…',
+
+    // ------------------------------------------------------------------
     // Outils (exécution)
     // ------------------------------------------------------------------
     'tool.error' => '⚠️ Erreur de l\'outil « {nom} » : {msg}',

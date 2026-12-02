@@ -80,12 +80,13 @@ This installs automatically:
 │   ├── Upload.php             #   File uploads (per-format extraction)
 │   ├── DocumentGenerator.php  #   Document generation (10 formats)
 │   ├── Conversations.php      #   Conversation persistence
+│   ├── Shares.php             #   Conversation sharing (view-only, opaque token)
 │   ├── Amphores.php           #   Amphorae (global + personal)
 │   ├── Lang.php               #   i18n runtime (Lang::t / Lang::detect)
 │   └── locales/               #   i18n dictionaries (fr.php, en.php, ru.php)
 ├── public/                    # SPA (vanilla HTML / CSS / JS)
 │   ├── index.html
-│   └── assets/                #   hermes.css, hermes.js, i18n/ (i18n.js + fr/en/ru dictionaries)
+│   └── assets/                #   hermes.css, hermes.js, md.js, share.js, i18n/ (i18n.js + fr/en/ru dictionaries)
 ├── ressources/
 │   └── config.php.example     # Configuration template
 ├── data/                      # Runtime data (git-ignored)
@@ -290,33 +291,6 @@ The interface and every user-visible server message are available in **French** 
 
 The UI language does **not** force the language the model answers in: the response language is driven by the **system prompt** (`agent.system_prompt` in `data/config.php`, default: *"Tu es Hermes, un assistant utile. Réponds en français."*). To make the model answer in another language, change that prompt — or use an amphora whose system prompt is written in the target language.
 
-## Multilingue (fr / en / ru)
-
-L'interface et tous les messages serveur visibles par l'utilisateur sont disponibles en **français** (par défaut), **anglais** et **russe**.
-
-### Choix de la langue
-
-- **Première visite** : la langue du navigateur (`navigator.languages`) est utilisée, par préfixe à 2 lettres.
-- **Ensuite** : le choix de l'utilisateur est mémorisé dans `localStorage` (`hermes_lang`) et est prioritaire.
-- Le sélecteur à drapeaux dans l'en-tête (🇫🇷 / 🇬🇧 / 🇷🇺) change la langue immédiatement (re-rendu de l'interface, sans rechargement).
-- Chaque requête API envoie le `lang` courant (2 lettres). Côté serveur, l'ordre de résolution est : paramètre `lang` explicite > en-tête `Accept-Language` (q-weights, préfixe à 2 lettres) > repli français.
-
-### Architecture (zéro dépendance, zéro build)
-
-- **Client** : `public/assets/i18n/i18n.js` (runtime : `t()`, détection, `setLocale()`) + un dictionnaire par langue — `fr.js` / `en.js` / `ru.js` — à clés plates (ex. `chat.send`). `fr` est chargé statiquement ; les autres dictionnaires sont injectés à la demande. Les éléments statiques sont traduits via les attributs `data-i18n*`.
-- **Serveur** : `lib/Lang.php` (runtime : `Lang::t()`, `Lang::detect()`, `Lang::existe()`) + un dictionnaire par langue — `lib/locales/{fr,en,ru}.php` — à clés plates (ex. `chat.streaming_error`). Une clé manquante replie sur le français, puis sur la clé elle-même.
-- La parité des clés entre les trois dictionnaires est vérifiée par `php tests/test_lang.php` et `node tests/test_i18n.js`.
-
-### Ajouter une langue
-
-1. **Serveur** : copier `lib/locales/fr.php` vers `lib/locales/xx.php`, traduire les valeurs (mêmes clés, mêmes placeholders `{var}`), et ajouter `xx` à `Lang::SUPPORTED` dans `lib/Lang.php`.
-2. **Client** : copier `public/assets/i18n/fr.js` vers `public/assets/i18n/xx.js` (mêmes clés), ajouter `xx` à `SUPPORTED` dans `i18n.js`, et ajouter un `<option value="xx">` dans `#select-langue` de `public/index.html`.
-3. Lancer `php tests/test_lang.php` et `node tests/test_i18n.js` pour vérifier la parité.
-
-### Langue des réponses du LLM
-
-La langue de l'interface n'impose **pas** la langue des réponses du modèle : la langue de réponse est pilotée par le **prompt système** (`agent.system_prompt` dans `data/config.php`, défaut : *"Tu es Hermes, un assistant utile. Réponds en français."*). Pour faire répondre le modèle dans une autre langue, modifier ce prompt — ou utiliser une amphore dont le prompt système est écrit dans la langue cible.
-
 ## Amphorae: custom system contexts
 
 An **amphora** is a preconfigured context: a name, an optional description, and above all a **system prompt** that replaces the default one defined in `data/config.php`. It is a quick way to change the AI's behavior (e.g. "Python expert", "Spelling corrector", "English-to-French translator"...) without editing the configuration or restarting the server.
@@ -366,6 +340,16 @@ Once logged in, every exchange is automatically recorded. The sidebar lets you l
 If you want to allow account creation (just username + pass, no email), set **`register`** to `on`.
 
 The profile (accessible from the user menu) lets you change the **theme** (light / dark) and the **password**. Administrators additionally get an **administration** panel: account management (creation, deletion, admin status), global amphora management and editing of the system configuration.
+
+### Sharing a conversation (view-only)
+
+A conversation can be shared with anyone holding the link: the recipient sees the **full transcript** on a dedicated read-only page — **no account, no input, no download** (attachments are displayed as non-accessible chips).
+
+- **One link per conversation**: an opaque 128-bit token (32 lowercase hex characters), created from the sidebar (🔗 button on the conversation). The link can be **revoked at any time** — the token stops working immediately (soft delete, the row is kept).
+- Public routes: `GET /share/{token}` (the page, served by PHP) and `GET /api/share/{token}` (the JSON payload, `Cache-Control: no-store`). Unknown and revoked tokens produce the **same generic 404** (no enumeration).
+- The payload **never** contains `audio_b64`, the amphora, or the owner's identity.
+- Sharing only exists in `userpass` mode: ephemeral conversations are not stored and therefore cannot be shared. Deleting a conversation also removes its share (cascade).
+- **Apache + php-fpm**: the `/share/{token}` route is dynamic, so it must be part of the `ProxyPassMatch` regex (see "SSE streaming" below).
 
 ## OIDC / SSO authentication
 
@@ -453,7 +437,7 @@ Example of an Apache vhost in **`/etc/httpd/conf.d/hermes.conf`**: port 80 redir
 
     # SSE streaming: reverse proxy of the dynamic routes with
     # flushpackets=on (see the "SSE streaming" section below).
-    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback|(?:.+/)?share/[a-f0-9]{32})$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
 
     SSLEngine on
     SSLCertificateFile      /etc/pki/tls/certs/hermes.linuxtricks.fr.crt
@@ -481,10 +465,10 @@ The chat and video transcription (YouTube, ...) rely on **SSE streaming**: the s
     TimeOut 2000
 
     # SSE streaming:
-    # - the regex covers the dynamic routes with or without a subdirectory base (/api/…, /hermes-php/api/…);
+    # - the regex covers the dynamic routes with or without a subdirectory base (/api/…, /hermes-php/api/…, /share/<token>);
     # - the target is the FULL path of index.php (the app routes on REQUEST_URI, not on SCRIPT_NAME);
     # - flushpackets=on: worker parameter
-    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback|(?:.+/)?share/[a-f0-9]{32})$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
 </VirtualHost>
 ```
 

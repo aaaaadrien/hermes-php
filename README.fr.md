@@ -80,10 +80,11 @@ Cela installe automatiquement :
 │   ├── Upload.php             #   Upload de fichiers (extraction par format)
 │   ├── DocumentGenerator.php  #   Génération de documents (10 formats)
 │   ├── Conversations.php      #   Persistance des conversations
+│   ├── Shares.php             #   Partage de conversations (lecture seule, token opaque)
 │   └── Amphores.php           #   Amphores (globales + perso)
 ├── public/                    # SPA (HTML / CSS / JS vanilla)
 │   ├── index.html
-│   └── assets/                #   hermes.css, hermes.js
+│   └── assets/                #   hermes.css, hermes.js, md.js, share.js, i18n/ (i18n.js + dictionnaires fr/en/ru)
 ├── ressources/
 │   └── config.php.example     # Modèle de configuration
 ├── data/                      # Données d'exécution (ignorées par git)
@@ -261,6 +262,33 @@ Un bouton **« 🎤 »** dans la saisie de message permet la dictée vocale : l'
 
 Si le modèle supporte plusieurs niveaux de raisonnement, un sélecteur (🧠) dans l'interface permet de choisir le niveau pour chaque message (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`). Un niveau peut aussi être fixé dans la config (`llm.raisonnement`) ; s'il est vide, c'est le choix de l'utilisateur qui prime.
 
+## Multilingue (fr / en / ru)
+
+L'interface et tous les messages serveur visibles par l'utilisateur sont disponibles en **français** (par défaut), **anglais** et **russe**.
+
+### Choix de la langue
+
+- **Première visite** : la langue du navigateur (`navigator.languages`) est utilisée, par préfixe à 2 lettres.
+- **Ensuite** : le choix de l'utilisateur est mémorisé dans `localStorage` (`hermes_lang`) et est prioritaire.
+- Le sélecteur à drapeaux dans l'en-tête (🇫🇷 / 🇬🇧 / 🇷🇺) change la langue immédiatement (re-rendu de l'interface, sans rechargement).
+- Chaque requête API envoie le `lang` courant (2 lettres). Côté serveur, l'ordre de résolution est : paramètre `lang` explicite > en-tête `Accept-Language` (q-weights, préfixe à 2 lettres) > repli français.
+
+### Architecture (zéro dépendance, zéro build)
+
+- **Client** : `public/assets/i18n/i18n.js` (runtime : `t()`, détection, `setLocale()`) + un dictionnaire par langue — `fr.js` / `en.js` / `ru.js` — à clés plates (ex. `chat.send`). `fr` est chargé statiquement ; les autres dictionnaires sont injectés à la demande. Les éléments statiques sont traduits via les attributs `data-i18n*`.
+- **Serveur** : `lib/Lang.php` (runtime : `Lang::t()`, `Lang::detect()`, `Lang::existe()`) + un dictionnaire par langue — `lib/locales/{fr,en,ru}.php` — à clés plates (ex. `chat.streaming_error`). Une clé manquante replie sur le français, puis sur la clé elle-même.
+- La parité des clés entre les trois dictionnaires est vérifiée par `php tests/test_lang.php` et `node tests/test_i18n.js`.
+
+### Ajouter une langue
+
+1. **Serveur** : copier `lib/locales/fr.php` vers `lib/locales/xx.php`, traduire les valeurs (mêmes clés, mêmes placeholders `{var}`), et ajouter `xx` à `Lang::SUPPORTED` dans `lib/Lang.php`.
+2. **Client** : copier `public/assets/i18n/fr.js` vers `public/assets/i18n/xx.js` (mêmes clés), ajouter `xx` à `SUPPORTED` dans `i18n.js`, et ajouter un `<option value="xx">` dans `#select-langue` de `public/index.html`.
+3. Lancer `php tests/test_lang.php` et `node tests/test_i18n.js` pour vérifier la parité.
+
+### Langue des réponses du LLM
+
+La langue de l'interface n'impose **pas** la langue des réponses du modèle : la langue de réponse est pilotée par le **prompt système** (`agent.system_prompt` dans `data/config.php`, défaut : *"Tu es Hermes, un assistant utile. Réponds en français."*). Pour faire répondre le modèle dans une autre langue, modifier ce prompt — ou utiliser une amphore dont le prompt système est écrit dans la langue cible.
+
 ## Amphores : contextes système personnalisés
 
 Une **amphore** est un contexte préconfiguré : un nom, une description optionnelle, et surtout un **prompt système** qui remplace celui défini par défaut dans `data/config.php`. C'est un moyen rapide de changer le comportement de l'IA (ex : « Expert Python », « Correcteur orthographique », « Traducteur Anglais vers Français »…) sans éditer la configuration ni redémarrer le serveur.
@@ -310,6 +338,16 @@ Une fois connecté, chaque échange est automatiquement enregistré. La sidebar 
 Si on veut autoriser la création de compte (juste username + pass, pas de mail), mettre **`register`** à `on`.
 
 Le profil (accessible via le menu utilisateur) permet de changer le **thème** (clair / sombre) et le **mot de passe**. Les administrateurs disposent en outre d'un panneau d'**administration** : gestion des comptes (création, suppression, statut admin), gestion des amphores globales et édition de la configuration système.
+
+### Partage d'une conversation (lecture seule)
+
+Une conversation peut être partagée avec quiconque détient le lien : le destinataire voit la **transcription complète** sur une page dédiée en lecture seule — **aucun compte, aucune saisie, aucun téléchargement** (les pièces jointes s'affichent en chips « non accessibles »).
+
+- **Un lien par conversation** : token opaque de 128 bits (32 caractères hexadécimaux minuscules), créé depuis la sidebar (bouton 🔗 sur la conversation). Le lien peut être **révoqué à tout moment** — le token cesse de fonctionner immédiatement (suppression douce, la ligne est conservée).
+- Routes publiques : `GET /share/{token}` (la page, servie par PHP) et `GET /api/share/{token}` (le payload JSON, `Cache-Control: no-store`). Token inconnu ou révoqué : **même 404 générique** (pas d'énumération).
+- Le payload ne contient **jamais** `audio_b64`, l'amphore ni l'identité du propriétaire.
+- Le partage n'existe qu'en mode `userpass` : les conversations éphémères ne sont pas stockées, donc ne peuvent pas être partagées. La suppression d'une conversation supprime aussi son partage (cascade).
+- **Apache + php-fpm** : la route `/share/{token}` est dynamique, elle doit donc faire partie de la regex `ProxyPassMatch` (voir « Streaming SSE » plus bas).
 
 ## Authentification OIDC / SSO
 
@@ -397,7 +435,7 @@ Exemple de virtual host Apache dans **`/etc/httpd/conf.d/hermes.conf`** : le por
 
     # Streaming SSE : reverse-proxy des routes dynamiques avec
     # flushpackets=on (cf. section « Streaming SSE » ci-dessous).
-    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback|(?:.+/)?share/[a-f0-9]{32})$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
 
     SSLEngine on
     SSLCertificateFile      /etc/pki/tls/certs/hermes.linuxtricks.fr.crt
@@ -425,10 +463,10 @@ Le chat et la transcription de vidéos (YouTube, ...) reposent sur du **streamin
     TimeOut 2000
 
     # Streaming SSE :
-    # - la regex couvre les routes dynamiques avec ou sans base de sous-répertoire (/api/…, /hermes-php/api/…) ;
+    # - la regex couvre les routes dynamiques avec ou sans base de sous-répertoire (/api/…, /hermes-php/api/…, /share/<token>) ;
     # - la cible est le chemin COMPLET de index.php (l'app route sur REQUEST_URI, pas sur SCRIPT_NAME) ;
     # - flushpackets=on : paramètre de worker
-    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback)$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
+    ProxyPassMatch "^/((?:.+/)?api/.+|(?:.+/)?oidc/callback|(?:.+/)?share/[a-f0-9]{32})$" "unix:/run/php-fpm/www.sock|fcgi://localhost/var/www/hermes/index.php" flushpackets=on
 </VirtualHost>
 ```
 

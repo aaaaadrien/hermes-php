@@ -64,6 +64,26 @@ window.HERMES_I18N.en = {
   'conv.delete': 'Delete',
   'conv.delete_confirm': 'Delete this conversation?',
 
+  // --- Conversation sharing (view-only) ---
+  'share.btn': 'Share',
+  'share.modal_title': 'Share conversation',
+  'share.not_shared': 'This conversation is not shared yet.',
+  'share.generate': 'Generate link',
+  'share.link_label': 'Share link (read-only):',
+  'share.copy': 'Copy',
+  'share.copied': 'Link copied to clipboard.',
+  'share.revoke': 'Revoke link',
+  'share.revoke_confirm': 'Revoke the share link? The link will no longer work.',
+  'share.created': 'Share link created.',
+  'share.revoked': 'Share revoked.',
+  'share.page_not_found': 'Share not found or revoked',
+  'share.shared_on': 'Shared on {date}',
+  'share.empty': 'This conversation has no messages.',
+  'share.attachment_unavailable': 'Attachment not available to guests',
+  'share.page_title': 'Shared conversation',
+  'share.view_only': 'Read-only',
+  'share.loading': 'Loading…',
+
   // --- User menu ---
   'menu.profile': 'Profile',
   'menu.config': 'System config',

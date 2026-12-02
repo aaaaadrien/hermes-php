@@ -5,7 +5,7 @@
  * SQLite (PDO), stored in data/hermes.db, created automatically on first
  * launch:
  *   users, conversations, messages, sessions, amphores_global, amphores_perso,
- *   rate_limits.
+ *   rate_limits, shares.
  */
 
 declare(strict_types=1);
@@ -126,6 +126,16 @@ CREATE TABLE IF NOT EXISTS rate_limits (
     window_start INTEGER NOT NULL,
     hits         INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS shares (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    owner_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token           TEXT NOT NULL UNIQUE,
+    created_at      INTEGER NOT NULL,
+    revoked_at      INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_active ON shares(conversation_id) WHERE revoked_at IS NULL;
 SQL;
 
     /**

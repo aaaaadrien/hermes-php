@@ -64,6 +64,26 @@ window.HERMES_I18N.fr = {
   'conv.delete': 'Supprimer',
   'conv.delete_confirm': 'Supprimer cette conversation ?',
 
+  // --- Partage de conversation (lecture seule) ---
+  'share.btn': 'Partager',
+  'share.modal_title': 'Partager la conversation',
+  'share.not_shared': 'Cette conversation n\'est pas encore partagée.',
+  'share.generate': 'Générer le lien',
+  'share.link_label': 'Lien de partage (lecture seule) :',
+  'share.copy': 'Copier',
+  'share.copied': 'Lien copié dans le presse-papiers.',
+  'share.revoke': 'Révoquer le lien',
+  'share.revoke_confirm': 'Révoquer le lien de partage ? Le lien ne fonctionnera plus.',
+  'share.created': 'Lien de partage créé.',
+  'share.revoked': 'Partage révoqué.',
+  'share.page_not_found': 'Partage introuvable ou révoqué',
+  'share.shared_on': 'Partagée le {date}',
+  'share.empty': 'Cette conversation ne contient pas de message.',
+  'share.attachment_unavailable': 'Pièce jointe non accessible au visiteur',
+  'share.page_title': 'Conversation partagée',
+  'share.view_only': 'Lecture seule',
+  'share.loading': 'Chargement…',
+
   // --- Menu utilisateur ---
   'menu.profile': 'Profil',
   'menu.config': 'Config système',
