@@ -212,7 +212,7 @@ function routeLogin(Config $conf, array $in): never
         json_err(Lang::t('auth.invalid_credentials'), 401);
     }
     $token = Auth::createSession($user['id']);
-    Auth::setCookie($token);
+    Auth::setCookie($token, $conf);
     json_out(['ok' => true, 'user' => $user]);
 }
 
@@ -234,7 +234,7 @@ function routeLogout(Config $conf): never
     if ($token !== '') {
         Auth::revokeSession($token);
     }
-    Auth::removeCookie();
+    Auth::removeCookie($conf);
     json_out(['ok' => true]);
 }
 
@@ -311,7 +311,7 @@ function routeOidcCallback(Config $conf, string $base): never
         $pref = (string) ($claims['preferred_username'] ?? ($claims['email'] ?? ''));
         $user = Auth::resolveOrCreateOidcUser($sub, $pref);
         $token = Auth::createSession($user['id']);
-        Auth::setCookie($token);
+        Auth::setCookie($token, $conf);
         header('Location: ' . $base . '/');
     } catch (OidcException $e) {
         header('Location: ' . $base . '/?erreur=' . rawurlencode($e->getMessage()));
@@ -1543,11 +1543,11 @@ function routeUploadChunk(Config $conf, array $in): never
     // The parameters come from $_POST (filled automatically by PHP for multipart/form-data)
     $uploadId = (string) ($_POST['upload_id'] ?? '');
     $index = (int) ($_POST['index'] ?? -1);
-    $nom = (string) ($_POST['nom'] ?? '');
+    $nom = basename((string) ($_POST['nom'] ?? ''));
     $mime = (string) ($_POST['mime'] ?? 'application/octet-stream');
     $taille = (int) ($_POST['taille'] ?? 0);
 
-    if ($uploadId === '' || $index < 0 || $nom === '' || $taille <= 0) {
+    if ($uploadId === '' || $index < 0 || $nom === '' || $nom === '.' || $nom === '..' || str_contains($nom, "\0") || $taille <= 0) {
         json_err(Lang::t('upload.params_missing'), 400);
     }
 

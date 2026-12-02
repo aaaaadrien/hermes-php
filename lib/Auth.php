@@ -375,27 +375,55 @@ class Auth
     }
 
     /** Stores the session token in the browser cookie (30 days). */
-    public static function setCookie(string $token): void
+    public static function setCookie(string $token, Config $conf): void
     {
         setcookie(self::COOKIE_NAME, $token, [
             'expires' => time() + self::SESSION_DURATION_DAYS * 86400,
             'path' => '/',
             'domain' => '',
-            'secure' => false,
+            'secure' => self::cookieSecure($conf),
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
     }
 
     /** Deletes the session cookie. */
-    public static function removeCookie(): void
+    public static function removeCookie(Config $conf): void
     {
         setcookie(self::COOKIE_NAME, '', [
             'expires' => time() - 3600,
             'path' => '/',
+            'secure' => self::cookieSecure($conf),
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
+    }
+
+    /**
+     * Whether the session cookie must only be sent over HTTPS.
+     * Config [web] secure_cookie: absent/'' = auto-detect the request
+     * protocol, 'true' = always, 'false' = never (dev on http://).
+     */
+    public static function cookieSecure(Config $conf): bool
+    {
+        $v = strtolower(trim($conf->get('web', 'secure_cookie')));
+        if ($v === 'true') {
+            return true;
+        }
+        if ($v === 'false') {
+            return false;
+        }
+        return self::isHttpsRequest();
+    }
+
+    /** The request came over HTTPS (directly, or behind a proxy that sets X-Forwarded-Proto). */
+    private static function isHttpsRequest(): bool
+    {
+        $https = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
+        if ($https !== '' && $https !== 'off') {
+            return true;
+        }
+        return strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
     }
 
     /**

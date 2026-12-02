@@ -117,6 +117,8 @@ return array (
     'seuil_upload_chunk' => '5242880',
     'taille_chunk' => '1048576',
     'base_path' => '',
+    // Cookie de session : '' = auto (HTTPS détecté), 'true' = forcé, 'false' = jamais.
+    'secure_cookie' => '',
   ),
   'rate_limit' => 
   array (

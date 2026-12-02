@@ -14,12 +14,14 @@ const CONFIG = {
 };
 // Choix intégrés des enums connues (repli si le config n'a pas les
 // métadonnées `*_options` : prod, installation fraîche).
-// Seul llm.raisonnement admet la valeur vide ('' = désactivé).
+// llm.raisonnement et web.secure_cookie admettent la valeur vide
+// ('' = désactivé / auto).
 const ENUMS_CONFIG = {
   'llm.raisonnement': ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'user'],
   'whisper.audio_format': ['wav', 'ogg'],
   'amphores.mode': ['all', 'user', 'disabled'],
   'auth.authentification': ['none', 'userpass'],
+  'web.secure_cookie': ['', 'true', 'false'],
 };
 // Champs numériques connus : le config stocke les nombres en chaînes,
 // donc cette liste pilote le rendu en <input type="number"> (step/min/max).

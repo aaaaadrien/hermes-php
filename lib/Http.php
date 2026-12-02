@@ -45,6 +45,9 @@ class Http
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_HTTPHEADER => $httpHeaders,
             CURLOPT_FOLLOWLOCATION => $followRedirects,
+            // Redirects: HTTP/HTTPS only (no file://, ftp://…) and 3 hops max.
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_MAXREDIRS => 3,
             CURLOPT_HEADERFUNCTION => function ($_ch, string $line) use (&$responseHeaders): int {
                 $responseHeaders[] = $line;
                 return strlen($line);

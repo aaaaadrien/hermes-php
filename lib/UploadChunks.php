@@ -124,8 +124,13 @@ class UploadChunks
             ];
         }
 
-        // Reassemble the chunks in order
-        $finalFile = $uploadDir . '/' . $meta['nom'];
+        // Reassemble the chunks in order (the name comes from the client:
+        // basename only, never used raw in a path — traversal protection)
+        $nom = basename((string) ($meta['nom'] ?? ''));
+        if ($nom === '' || $nom === '.' || $nom === '..' || str_contains($nom, "\0")) {
+            return ['status' => 'erreur', 'message' => Lang::t('upload.metadata_corrupt')];
+        }
+        $finalFile = $uploadDir . '/' . $nom;
         @unlink($finalFile);
 
         $fpFinal = fopen($finalFile, 'wb');
@@ -168,7 +173,7 @@ class UploadChunks
         return [
             'status' => 'ok',
             'chemin' => $finalFile,
-            'nom' => $meta['nom'],
+            'nom' => $nom,
             'mime' => $meta['mime'] ?? 'application/octet-stream',
             'taille' => $actualSize,
         ];

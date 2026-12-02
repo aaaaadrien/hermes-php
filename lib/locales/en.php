@@ -208,6 +208,7 @@ return [
     'oidc.disabled' => 'OIDC is disabled.',
     'oidc.code_exchange_failed' => 'OIDC code exchange failed: {msg}',
     'oidc.code_exchange_no_id_token' => 'OIDC code exchange failed (no id_token returned).',
+    'oidc.code_exchange_redirect' => 'OIDC code exchange failed (unexpected 3xx redirect from the IdP, refused).',
     'oidc.invalid_state' => 'Invalid or expired OIDC state (link expired). Please restart the login.',
     'oidc.provider_unreachable' => 'Cannot contact the identity provider ({issuer}): {msg}',
     'oidc.id_token_expired' => 'id_token expired.',

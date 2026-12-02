@@ -122,9 +122,12 @@ class Oidc
             throw new OidcException(Lang::t('oidc.provider_unreachable', ['issuer' => $issuer, 'msg' => $e->getMessage()]));
         }
 
-        // Exchanges the code for the tokens
+        // Exchanges the code for the tokens.
+        // followRedirects = false: a 3xx from the token endpoint is a red flag
+        // (the POST body carries the client_secret — it must never be replayed
+        // to another host).
         try {
-            [, $decoded, ] = Http::request(
+            [$status, $decoded, ] = Http::request(
                 'POST',
                 (string) $discovery['token_endpoint'],
                 null,
@@ -137,9 +140,14 @@ class Oidc
                     'client_id' => $clientId,
                     'client_secret' => $clientSecret,
                 ]),
+                null,
+                false,
             );
         } catch (\Throwable $e) {
             throw new OidcException(Lang::t('oidc.code_exchange_failed', ['msg' => $e->getMessage()]));
+        }
+        if ($status >= 300 && $status < 400) {
+            throw new OidcException(Lang::t('oidc.code_exchange_redirect'));
         }
         if (!is_array($decoded) || empty($decoded['id_token'])) {
             throw new OidcException(Lang::t('oidc.code_exchange_no_id_token'));

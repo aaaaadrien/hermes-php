@@ -208,6 +208,7 @@ return [
     'oidc.disabled' => 'OIDC отключён.',
     'oidc.code_exchange_failed' => 'Не удалось обменять OIDC-код: {msg}',
     'oidc.code_exchange_no_id_token' => 'Не удалось обменять OIDC-код (id_token не возвращён).',
+    'oidc.code_exchange_redirect' => 'Не удалось обменять OIDC-код (неожиданное перенаправление 3xx от IdP, отклонено).',
     'oidc.invalid_state' => 'Некорректное или истёкшее OIDC-состояние (ссылка устарела). Повторите вход.',
     'oidc.provider_unreachable' => 'Не удалось связаться с поставщиком идентичности ({issuer}): {msg}',
     'oidc.id_token_expired' => 'id_token истёк.',

@@ -208,6 +208,7 @@ return [
     'oidc.disabled' => 'OIDC désactivé.',
     'oidc.code_exchange_failed' => 'Échec de l\'échange du code OIDC : {msg}',
     'oidc.code_exchange_no_id_token' => 'Échec de l\'échange du code OIDC (pas de id_token retourné).',
+    'oidc.code_exchange_redirect' => 'Échec de l\'échange du code OIDC (redirection 3xx inattendue de l\'IdP, refusée).',
     'oidc.invalid_state' => 'État OIDC invalide ou expiré (lien périmé). Merci de relancer la connexion.',
     'oidc.provider_unreachable' => 'Impossible de contacter le fournisseur d\'identité ({issuer}) : {msg}',
     'oidc.id_token_expired' => 'id_token expiré.',
