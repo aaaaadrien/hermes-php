@@ -52,6 +52,13 @@ class Http
                 $responseHeaders[] = $line;
                 return strlen($line);
             },
+            // Progress callback: invoked at least once per second, even when
+            // the server is silent — keeps the SSE connection alive.
+            CURLOPT_NOPROGRESS => false,
+            CURLOPT_XFERINFOFUNCTION => function (): int {
+                Heartbeat::tick();
+                return 0;
+            },
         ];
         if ($json !== null) {
             $httpHeaders[] = 'Content-Type: application/json';
@@ -127,6 +134,13 @@ class Http
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
+            // Progress callback: invoked at least once per second, even while
+            // whisper is inferring — keeps the SSE connection alive.
+            CURLOPT_NOPROGRESS => false,
+            CURLOPT_XFERINFOFUNCTION => function (): int {
+                Heartbeat::tick();
+                return 0;
+            },
         ]);
 
         $raw = curl_exec($ch);
@@ -214,6 +228,14 @@ class Http
             CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_WRITEFUNCTION => $onChunk,
+            // Progress callback: invoked at least once per second, even during
+            // the silent reasoning phase — keeps the SSE connection alive
+            // (the multi-handle pump does the same when $checkStop is set).
+            CURLOPT_NOPROGRESS => false,
+            CURLOPT_XFERINFOFUNCTION => function (): int {
+                Heartbeat::tick();
+                return 0;
+            },
         ]);
 
         if ($checkStop !== null) {
@@ -266,6 +288,7 @@ class Http
                 if ($checkStop !== null && $checkStop()) {
                     return [false, -1];
                 }
+                Heartbeat::tick(); // keep-alive for the SSE client (no-op outside SSE)
                 $mrc = curl_multi_exec($multi, $running);
                 if ($mrc !== CURLM_OK) {
                     throw new NetworkException(Lang::t('http.curl_multi_error', ['mrc' => (string) $mrc, 'err' => curl_multi_strerror($mrc)]));

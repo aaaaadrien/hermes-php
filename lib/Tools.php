@@ -539,6 +539,7 @@ class Tools
         $stderr = '';
         $start = microtime(true);
         while (true) {
+            Heartbeat::tick(); // keep-alive for the SSE client (no-op outside SSE)
             $status = proc_get_status($proc);
             $stdout .= (string) stream_get_contents($pipes[1]);
             $stderr .= (string) stream_get_contents($pipes[2]);

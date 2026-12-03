@@ -16,6 +16,7 @@ use Hermes\Auth;
 use Hermes\Oidc;
 use Hermes\OidcException;
 use Hermes\Database;
+use Hermes\Heartbeat;
 use Hermes\Amphores;
 use Hermes\Conversations;
 use Hermes\Shares;
@@ -959,6 +960,7 @@ function routeChat(Config $conf, ?array $user): void
     $icones = Tools::icons();
 
     sseHeaders();
+    Heartbeat::start(); // keep the connection alive during long silent tool calls
 
     // tool_call tags hallucinated by some models (Qwen...).
     $tagOuverture = '<' . 'tool_call';
@@ -1247,12 +1249,12 @@ function routeChat(Config $conf, ?array $user): void
             }
             $msgIdAsst = null;
             if ($persistent) {
-                $duration = $requestStart > 0 ? round((microtime(true) * 1000 - $requestStart) / 1000, 1) : null;
+                $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
                 $metadata = json_encode(['duree_ms' => $duration, 'raisonnement' => $userLevel ?? ''], JSON_UNESCAPED_UNICODE);
                 Conversations::addMessage($convId, $userId, 'assistant', $finalText, $responseParts, '', $metadata);
                 $msgIdAsst = (int) Database::pdo()->lastInsertId();
             }
-            $duration = $requestStart > 0 ? round((microtime(true) * 1000 - $requestStart) / 1000, 1) : null;
+            $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
             sseSend('fin', ['conversation_id' => $convId, 'texte' => $finalText, 'message_id' => $msgIdAsst, 'duree_ms' => $duration]);
         } else {
             // --- Direct response (streaming) ---
@@ -1277,7 +1279,7 @@ function routeChat(Config $conf, ?array $user): void
             }
             $msgIdAsst = null;
             if ($persistent) {
-                $duration = $requestStart > 0 ? round((microtime(true) * 1000 - $requestStart) / 1000, 1) : null;
+                $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
                 $metadata = json_encode(['duree_ms' => $duration, 'raisonnement' => $userLevel ?? ''], JSON_UNESCAPED_UNICODE);
                 Conversations::addMessage($convId, $userId, 'assistant', $text, [], '', $metadata);
                 $msgIdAsst = (int) Database::pdo()->lastInsertId();
@@ -1285,7 +1287,7 @@ function routeChat(Config $conf, ?array $user): void
             if (!$arrete) {
                 // On stop, the client is already gone: the fin event
                 // would serve no one.
-                $duration = $requestStart > 0 ? round((microtime(true) * 1000 - $requestStart) / 1000, 1) : null;
+                $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
                 sseSend('fin', ['conversation_id' => $convId, 'texte' => $text, 'message_id' => $msgIdAsst, 'duree_ms' => $duration]);
             }
         }
@@ -1298,6 +1300,8 @@ function routeChat(Config $conf, ?array $user): void
         }
     } catch (\Throwable $e) {
         sseSend('erreur', ['message' => $e->getMessage()]);
+    } finally {
+        Heartbeat::stop();
     }
 
     // Cleanup of the chunked upload after processing.

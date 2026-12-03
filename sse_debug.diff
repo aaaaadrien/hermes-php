@@ -1,0 +1,53 @@
+--- a/index.php	2026-12-03 10:21:50.987071971 +0100
++++ b/index.php	2026-12-03 11:27:32.001361050 +0100
+@@ -153,11 +153,35 @@
+ /** Emits an SSE event. */
+ function sseSend(string $evenement, array $data): void
+ {
+-    echo 'event: ' . $evenement . "\n";
+-    echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
++    $msg = 'event: ' . $evenement . "\n" . 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
++    sseDebugLog($evenement, strlen($msg)); // [DEBUG] journal des envois (à supprimer)
++    echo $msg;
+     @flush();
+ }
+ 
++/**
++ * [DEBUG temporaire — à supprimer] Journalise chaque événement SSE dans
++ * data/sse_debug.log : heure absolue + décalage depuis le premier événement.
++ */
++function sseDebugLog(string $evenement, int $octets): void
++{
++    static $debut = null;
++    $maintenant = microtime(true);
++    if ($debut === null) {
++        $debut = $maintenant;
++    }
++    $ligne = sprintf(
++        '[%s.%03d] %+9.3f s  %s (%d octets)%s',
++        date('H:i:s', (int) $maintenant),
++        (int) round(fmod($maintenant, 1) * 1000),
++        $maintenant - $debut,
++        $evenement,
++        $octets,
++        PHP_EOL
++    );
++    @file_put_contents(__DIR__ . '/data/sse_debug.log', $ligne, FILE_APPEND | LOCK_EX);
++}
++
+ // --- Helpers: request stop (stop button) -----------------------------
+ 
+ /** Marker added to the saved text when the generation is stopped. */
+--- a/lib/Heartbeat.php	2026-12-03 10:21:04.142896194 +0100
++++ b/lib/Heartbeat.php	2026-12-03 11:27:32.001361050 +0100
+@@ -52,7 +52,9 @@
+             return;
+         }
+         self::$lastPing = $now;
+-        echo "event: keepalive\ndata: {}\n\n";
++        $ping = "event: keepalive\ndata: {}\n\n";
++        \sseDebugLog('keepalive', strlen($ping)); // [DEBUG] journal des envois (à supprimer)
++        echo $ping;
+         @flush();
+     }
+ }

@@ -31,7 +31,9 @@ Options -Indexes
 <IfModule mod_headers.c>
     # Pas de cache pour l'API (SSE / JSON).
     <FilesMatch "^index\.php$">
-        Header set Cache-Control "no-store, no-cache, must-revalidate"
+        # no-transform : interdit aux intermédiaires (Cloudflare) de compresser
+        # la réponse. indispensable pour le streaming SSE en temps réel.
+        Header set Cache-Control "no-store, no-cache, must-revalidate, no-transform"
     </FilesMatch>
 </IfModule>
 
