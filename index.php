@@ -928,6 +928,29 @@ function readChatRequest(): array
 }
 
 /**
+ * Rebuilds the content of a past user message that carries a persisted
+ * transcription, so the LLM sees the transcript in the context (truncated
+ * to the file context limit) followed by the original question.
+ */
+function transcriptionInContext(string $transcription, string $source, string $question): string
+{
+    $limite = Upload::contextLimit();
+    $texte = $transcription;
+    $tronque = false;
+    if (mb_strlen($texte, 'UTF-8') > $limite) {
+        $texte = mb_substr($texte, 0, $limite, 'UTF-8');
+        $tronque = true;
+    }
+    $header = $source !== ''
+        ? Lang::t('transcription.context_header_source', ['source' => $source])
+        : Lang::t('transcription.context_header');
+    $bloc = $header . "\n" . $texte
+        . ($tronque ? ' ' . Lang::t('transcription.context_truncated') : '')
+        . "\n" . Lang::t('transcription.context_end') . "\n\n";
+    return $bloc . $question;
+}
+
+/**
  * Conversation loop: LLM calls + tool execution, SSE streaming.
  * Events emitted: conversation, etape, outil, outil_resultat, delta,
  * pieces_jointes, erreur, fin.
@@ -948,6 +971,7 @@ function routeChat(Config $conf, ?array $user): void
     $userId = $user['id'] ?? 0;
     $userLevel = $req['reasoning'] !== '' ? $req['reasoning'] : null;
     $requestStart = !empty($req['debut']) ? (int) $req['debut'] : 0;
+    $userMsgId = 0; // id of the user message being saved (transcription persistence)
 
     // Request identifier: capability of the stop button (POST /api/stop
     // creates data/stop/<id>.lock, checked at each control point below).
@@ -1035,14 +1059,21 @@ function routeChat(Config $conf, ?array $user): void
         $llmMessages = [['role' => 'system', 'content' => $systemPrompt]];
         if ($conv !== null) {
             foreach ($conv['messages'] as $m) {
-                $llmMessages[] = ['role' => (string) $m['role'], 'content' => (string) $m['content']];
+                $content = (string) $m['content'];
+                // Re-inject a previously transcribed audio/video so the LLM
+                // can answer follow-ups without re-running the transcription.
+                $transcription = (string) ($m['meta']['transcription'] ?? '');
+                if ($m['role'] === 'user' && $transcription !== '') {
+                    $content = transcriptionInContext($transcription, (string) ($m['meta']['source'] ?? ''), $content);
+                }
+                $llmMessages[] = ['role' => (string) $m['role'], 'content' => $content];
             }
         }
         $llmMessages[] = $userMessageLlm;
 
         // 4. Save the user message.
         if ($persistent) {
-            Conversations::addMessage($convId, $userId, 'user', $message, $attachments);
+            $userMsgId = Conversations::addMessage($convId, $userId, 'user', $message, $attachments);
         }
 
         // 5. First call (non-streaming, with tools) to detect tool_calls.
@@ -1075,8 +1106,11 @@ function routeChat(Config $conf, ?array $user): void
             // --- Tool loop (at most 2 rounds) ---
             $responseParts = [];
             $fichiersGenere = [];
+            $transcriptionDuTour = null; // captured transcript (persisted after the loop)
+            $sourceTranscription = '';   // source label (file name or video URL)
             $executerTourOutils = function (array $aiMessageTour) use (
                 &$llmMessages, &$responseParts, &$fichiersGenere,
+                &$transcriptionDuTour, &$sourceTranscription,
                 $conf, $activeAudio, $userId, $convId, $icones, $idDemande,
             ): void {
                 $llmMessages[] = $aiMessageTour;
@@ -1097,6 +1131,17 @@ function routeChat(Config $conf, ?array $user): void
                         $toolResult = Tools::executeTool($toolName, $args, $conf, $activeAudio, $userId, (string) $convId);
                     } catch (\Throwable $e) {
                         $toolResult = Lang::t('tool.error', ['nom' => $toolName, 'msg' => $e->getMessage()]);
+                    }
+
+                    // Capture transcriptions to persist them in the conversation:
+                    // follow-ups then reuse the text instead of re-transcribing.
+                    if ($toolName === 'transcribeAudio' || $toolName === 'transcribeVideoUrl') {
+                        if (trim($toolResult) !== '') {
+                            $transcriptionDuTour = $toolResult;
+                            $sourceTranscription = $toolName === 'transcribeAudio'
+                                ? (string) ($activeAudio['nom'] ?? '')
+                                : (string) ($args['url'] ?? '');
+                        }
                     }
 
                     $toolResultLlm = $toolResult;
@@ -1160,6 +1205,12 @@ function routeChat(Config $conf, ?array $user): void
             if (isset($tempAudioPath) && is_file($tempAudioPath)) {
                 @unlink($tempAudioPath);
                 unset($tempAudioPath);
+            }
+
+            // Persist the transcription (if any) into the user message's meta,
+            // so it is re-injected into the context on the following turns.
+            if ($persistent && $userMsgId > 0 && $transcriptionDuTour !== null) {
+                Conversations::attachTranscription($convId, $userMsgId, $transcriptionDuTour, $sourceTranscription);
             }
 
             // --- Final synthesis (non-streaming, like the original) ---

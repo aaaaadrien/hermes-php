@@ -113,7 +113,7 @@ class Conversations
      *
      * @param list<array{nom:string, type:string, taille:int}> $pieces_jointes
      */
-    public static function addMessage(int $conversationId, int $userId, string $role, string $content, array $attachments = [], string $audioB64 = '', string $metadata = ''): void
+    public static function addMessage(int $conversationId, int $userId, string $role, string $content, array $attachments = [], string $audioB64 = '', string $metadata = ''): int
     {
         $con = Database::pdo();
         $now = time();
@@ -126,6 +126,7 @@ class Conversations
              VALUES (?, ?, ?, ?, ?, ?, ?)"
         );
         $stmt->execute([$conversationId, $role, $content, $now, $pj, $audioB64, $metadata]);
+        $messageId = (int) $con->lastInsertId();
 
         if ($role === 'user') {
             $title = mb_strimwidth($content, 0, 40, '', 'UTF-8');
@@ -139,6 +140,40 @@ class Conversations
             $stmt = $con->prepare("UPDATE conversations SET updated_at = ? WHERE id = ? AND user_id = ?");
             $stmt->execute([$now, $conversationId, $userId]);
         }
+        return $messageId;
+    }
+
+    /**
+     * Attaches a transcription to a user message (stored in its `meta`
+     * column) so it can be re-injected into the LLM context on the
+     * following turns. Merges with any existing meta.
+     *
+     * @param string $source Source label (file name or video URL) used in the
+     *                       re-injection header; '' when unknown.
+     */
+    public static function attachTranscription(int $conversationId, int $messageId, string $texte, string $source = ''): void
+    {
+        $texte = trim($texte);
+        if ($texte === '') {
+            return;
+        }
+        $con = Database::pdo();
+        $stmt = $con->prepare("SELECT meta FROM messages WHERE id = ? AND conversation_id = ?");
+        $stmt->execute([$messageId, $conversationId]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return;
+        }
+        $meta = json_decode((string) $row['meta'], true);
+        if (!is_array($meta)) {
+            $meta = [];
+        }
+        $meta['transcription'] = $texte;
+        if (trim($source) !== '') {
+            $meta['source'] = trim($source);
+        }
+        $upd = $con->prepare("UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?");
+        $upd->execute([json_encode($meta, JSON_UNESCAPED_UNICODE), $messageId, $conversationId]);
     }
 
     /**

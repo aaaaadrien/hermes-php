@@ -346,6 +346,12 @@ return [
     'transcription.ytdlp_missing' => '⚠️ yt-dlp is not installed (or not found in the PATH).',
     'transcription.ytdlp_timeout' => '⚠️ Timeout while downloading the video (yt-dlp).',
 
+    // Transcript persisted in the context (re-injected on the following turns)
+    'transcription.context_header' => 'Transcript:',
+    'transcription.context_header_source' => 'Transcript of {source}:',
+    'transcription.context_end' => '[End of transcript]',
+    'transcription.context_truncated' => '(transcript truncated)',
+
     // ------------------------------------------------------------------
     // Text-to-speech (TTS)
     // ------------------------------------------------------------------

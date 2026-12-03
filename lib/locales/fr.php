@@ -346,6 +346,12 @@ return [
     'transcription.ytdlp_missing' => "⚠️ yt-dlp n'est pas installé (ou introuvable dans le PATH).",
     'transcription.ytdlp_timeout' => "⚠️ Délai d'attente dépassé lors du téléchargement de la vidéo (yt-dlp).",
 
+    // Transcription persistée dans le contexte (réinjectée aux tours suivants)
+    'transcription.context_header' => 'Transcription :',
+    'transcription.context_header_source' => 'Transcription de {source} :',
+    'transcription.context_end' => '[Fin de transcription]',
+    'transcription.context_truncated' => '(transcription tronquée)',
+
     // ------------------------------------------------------------------
     // Synthèse vocale (TTS)
     // ------------------------------------------------------------------

@@ -743,7 +743,7 @@ function ajouterTts(msg, texte, audioB64 = null, meta = null) {
     const btnInfo = document.createElement('button');
     btnInfo.textContent = 'ℹ️';
     btnInfo.className = 'msg-info-btn';
-    btnInfo.title = dureeMs + 's';
+    btnInfo.title = parseFloat((dureeMs / 1000).toFixed(1)) + 's';
     zoneInfo.appendChild(btnInfo);
   }
   if (!zoneTts) return;
