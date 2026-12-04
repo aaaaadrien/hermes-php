@@ -342,6 +342,9 @@ function routeConfig(Config $conf, ?array $user): never
             // ignore
         }
     }
+    // Levels actually accepted by the LLM server (chat template caps);
+    // full list as fallback when the server reports none.
+    $reasoningLevels = Llm::supportedLevels($conf);
     json_out([
         'page_title' => $conf->get('web', 'page_title', 'Hermes'),
         'page_icon' => $conf->get('web', 'page_icon', '📜'),
@@ -353,9 +356,10 @@ function routeConfig(Config $conf, ?array $user): never
         'dictation_enabled' => $conf->getbool('whisper', 'dictation', true),
         'amphores_mode' => $conf->get('amphores', 'mode', 'disabled'),
         'reasoning_mode' => strtolower($conf->get('llm', 'raisonnement', '')),
-        // Levels actually accepted by the LLM server (chat template caps);
-        // full list as fallback when the server reports none.
-        'reasoning_levels' => Llm::supportedLevels($conf) ?: Llm::LEVELS,
+        'reasoning_levels' => $reasoningLevels !== [] ? $reasoningLevels : Llm::LEVELS,
+        // False when the list above is the fallback (LLM down / no caps):
+        // the client then defaults to 'none' instead of 'medium'.
+        'reasoning_levels_detected' => $reasoningLevels !== [],
         'model' => $conf->get('llm', 'model', ''),
         'theme' => $theme,
         'authentifie' => $user !== null,

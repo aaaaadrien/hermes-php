@@ -79,6 +79,10 @@ class Llm
         if ($cache !== null) {
             return $cache;
         }
+        // [] both as the default (server unreachable / no caps → callers
+        // fall back to self::LEVELS) and as a memo of a failed lookup,
+        // so a dead LLM costs at most one short HTTP call per request.
+        $cache = [];
         try {
             // /props lives at the server root, not under the /v1 API prefix.
             $root = preg_replace('#/v1$#', '', rtrim($conf->get('llm', 'base_url'), '/'));

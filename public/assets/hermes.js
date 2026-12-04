@@ -218,10 +218,12 @@ function appliquerConfig() {
   const menuRais = $('reasoning-menu');
   if (rm === 'user') {
     reasoningNiveaux = CONFIG.reasoning_levels || ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
-    // Default selection: 'medium' when offered, else the closest level
-    // below it (canonical order none < minimal < low < medium < high < xhigh).
+    // Default selection: 'medium' when the server reports the model's
+    // levels, 'none' when the list is the fallback (LLM down / no caps).
+    // When the default is missing, take the closest level below 'medium'
+    // (canonical order none < minimal < low < medium < high < xhigh).
     const canonicalLevels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
-    let defaultLevel = 'medium';
+    let defaultLevel = CONFIG.reasoning_levels_detected ? 'medium' : 'none';
     if (!reasoningNiveaux.includes(defaultLevel)) {
       for (let i = canonicalLevels.indexOf('medium') - 1; i >= 0; i--) {
         if (reasoningNiveaux.includes(canonicalLevels[i])) {
