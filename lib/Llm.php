@@ -61,6 +61,71 @@ class Llm
     }
 
     /**
+     * Reasoning levels the LLM server actually accepts, as reported by
+     * GET /props → chat_template_caps.reasoning_effort_levels (llama.cpp
+     * b129xx+). 'none' is always prepended: every template accepts it
+     * (thinking off).
+     *
+     * Returns [] when the server is unreachable, too old (no caps), or
+     * reports no levels — callers then fall back to self::LEVELS.
+     * Cached per request: one HTTP call no matter how many LLM calls
+     * happen within the same request.
+     *
+     * @return list<string>
+     */
+    public static function supportedLevels(Config $conf): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        try {
+            // /props lives at the server root, not under the /v1 API prefix.
+            $root = preg_replace('#/v1$#', '', rtrim($conf->get('llm', 'base_url'), '/'));
+            [$status, $decoded] = Http::request('GET', $root . '/props', null, 3);
+            $levels = is_array($decoded) ? ($decoded['chat_template_caps']['reasoning_effort_levels'] ?? null) : null;
+            if ($status === 200 && is_array($levels)) {
+                $levels = array_values(array_filter(array_map(
+                    static fn ($l): string => strtolower(trim((string) $l)),
+                    $levels
+                ), static fn (string $l): bool => $l !== ''));
+                if ($levels !== []) {
+                    $cache = array_values(array_unique(array_merge(['none'], $levels)));
+                }
+            }
+        } catch (\Throwable) {
+            // Unreachable server or malformed response: fall back to LEVELS.
+        }
+        return $cache;
+    }
+
+    /**
+     * Clamps a reasoning level to the closest one the server supports
+     * (canonical order none < minimal < low < medium < high < xhigh;
+     * ties go to the higher level). No-op when the server reports no
+     * caps (self::supportedLevels() === []).
+     */
+    private function clampToSupported(string $level): string
+    {
+        $supported = self::supportedLevels($this->conf);
+        if ($supported === [] || in_array($level, $supported, true)) {
+            return $level;
+        }
+        $rank = array_flip(self::LEVELS); // level => rank (0-based)
+        $rankOf = static fn (string $l): int => $rank[$l] ?? count($rank);
+        $best = $level;
+        $bestDist = PHP_INT_MAX;
+        foreach ($supported as $candidate) {
+            $dist = abs($rankOf($candidate) - $rankOf($level));
+            if ($dist < $bestDist || ($dist === $bestDist && $rankOf($candidate) > $rankOf($best))) {
+                $best = $candidate;
+                $bestDist = $dist;
+            }
+        }
+        return $best;
+    }
+
+    /**
      * Reasoning level parameters to attach to the request body,
      * according to [llm] reasoning (fixed value) or the user's choice
      * (mode "user"). Returns [] if no level is configured.
@@ -75,9 +140,16 @@ class Llm
         if (!in_array($niveau, self::LEVELS, true)) {
             return [];
         }
-        // gpt-oss-style chat templates only accept low / medium / high:
-        // levels outside this range are clamped to the nearest one.
-        $effort_template = ['none' => 'low', 'minimal' => 'low', 'xhigh' => 'high'][$niveau] ?? $niveau;
+        // Never send a level the server's chat template rejects (HTTP 400):
+        // clamp to the closest supported one when the caps are known.
+        $niveau = $this->clampToSupported($niveau);
+        // chat_template_kwargs effort: the level itself when the template
+        // advertises it, else the nearest value gpt-oss-style templates
+        // accept (low / medium / high only).
+        $supported = self::supportedLevels($this->conf);
+        $effort_template = $niveau !== 'none' && in_array($niveau, $supported, true)
+            ? $niveau
+            : (['none' => 'low', 'minimal' => 'low', 'xhigh' => 'high'][$niveau] ?? $niveau);
         return [
             'reasoning_effort' => $niveau,
             'chat_template_kwargs' => [

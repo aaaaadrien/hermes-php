@@ -218,7 +218,19 @@ function appliquerConfig() {
   const menuRais = $('reasoning-menu');
   if (rm === 'user') {
     reasoningNiveaux = CONFIG.reasoning_levels || ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
-    reasoningIndex = Math.max(0, reasoningNiveaux.indexOf('medium'));
+    // Default selection: 'medium' when offered, else the closest level
+    // below it (canonical order none < minimal < low < medium < high < xhigh).
+    const canonicalLevels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+    let defaultLevel = 'medium';
+    if (!reasoningNiveaux.includes(defaultLevel)) {
+      for (let i = canonicalLevels.indexOf('medium') - 1; i >= 0; i--) {
+        if (reasoningNiveaux.includes(canonicalLevels[i])) {
+          defaultLevel = canonicalLevels[i];
+          break;
+        }
+      }
+    }
+    reasoningIndex = Math.max(0, reasoningNiveaux.indexOf(defaultLevel));
     reasoningNiveau = reasoningNiveaux[reasoningIndex];
     btnRais.classList.remove('hidden');
     for (const niv of reasoningNiveaux) {

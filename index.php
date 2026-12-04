@@ -353,7 +353,9 @@ function routeConfig(Config $conf, ?array $user): never
         'dictation_enabled' => $conf->getbool('whisper', 'dictation', true),
         'amphores_mode' => $conf->get('amphores', 'mode', 'disabled'),
         'reasoning_mode' => strtolower($conf->get('llm', 'raisonnement', '')),
-        'reasoning_levels' => Llm::LEVELS,
+        // Levels actually accepted by the LLM server (chat template caps);
+        // full list as fallback when the server reports none.
+        'reasoning_levels' => Llm::supportedLevels($conf) ?: Llm::LEVELS,
         'model' => $conf->get('llm', 'model', ''),
         'theme' => $theme,
         'authentifie' => $user !== null,
