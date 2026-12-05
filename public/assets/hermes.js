@@ -176,6 +176,9 @@ async function init() {
     return;
   }
   appliquerConfig();
+  // LLM status indicator: initial state from CONFIG, then polled every 30 s.
+  updateLlmStatus(CONFIG.llm_up);
+  setInterval(pollLlmStatus, 30000);
 
   let authentifie = false;
   try {
@@ -272,6 +275,33 @@ function majMenuRais() {
   items.forEach((item) => {
     item.classList.toggle('selected', item.dataset.level === reasoningNiveau);
   });
+}
+
+// ============================ LLM status ============================
+// Header indicator ("Statut : ●" next to the language selector): green
+// dot when the LLM server answers, pulsing red when it does not.
+// Polled continuously (every 30 s) so a LLM that dies while the page
+// is open is noticed too; the initial state comes from CONFIG.llm_up.
+
+let llmStatusUp = true;
+
+function updateLlmStatus(up) {
+  llmStatusUp = up !== false;
+  const dot = $('llm-dot');
+  dot.classList.toggle('llm-dot-up', llmStatusUp);
+  dot.classList.toggle('llm-dot-down', !llmStatusUp);
+  // Tooltip follows the state and the current locale (re-applied on
+  // hermes:langchange).
+  $('llm-status').title = llmStatusUp ? t('header.llm_up') : t('header.llm_down');
+}
+
+async function pollLlmStatus() {
+  try {
+    const data = await api('api/llm_status');
+    updateLlmStatus(data.up);
+  } catch (e) {
+    // Hermes itself unreachable: keep the last known state.
+  }
 }
 
 // ============================ Écrans ============================
@@ -1674,6 +1704,7 @@ function lierEvenements() {
     }
     rendreConvListe();
     majMenuRais();
+    updateLlmStatus(llmStatusUp); // infobulle "Statut : ●" dans la nouvelle locale
     basculerBoutonArret(enCours);
     const btnDict = $('btn-dictation');
     etatDictee(btnDict.classList.contains('transcribing') ? 'transcribing'

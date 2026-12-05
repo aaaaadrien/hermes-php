@@ -360,6 +360,9 @@ function routeConfig(Config $conf, ?array $user): never
         // False when the list above is the fallback (LLM down / no caps):
         // the client then defaults to 'none' instead of 'medium'.
         'reasoning_levels_detected' => $reasoningLevels !== [],
+        // LLM server reachability: initial state of the client's header
+        // indicator (then polled via /api/llm_status every 30 s).
+        'llm_up' => Llm::serverUp($conf),
         'model' => $conf->get('llm', 'model', ''),
         'theme' => $theme,
         'authentifie' => $user !== null,
@@ -1464,6 +1467,11 @@ function routeApi(Config $conf, string $methode, string $path): never
     }
     if ($ressource === 'config' && $methode === 'GET') {
         routeConfig($conf, $user);
+    }
+    // LLM reachability for the client's header indicator (public, polled
+    // every 30 s by the SPA).
+    if ($ressource === 'llm_status' && $methode === 'GET') {
+        json_out(['up' => Llm::serverUp($conf)]);
     }
     // Public share payload (no session): /api/share/{token}.
     if ($ressource === 'share' && $methode === 'GET' && $sous !== '') {

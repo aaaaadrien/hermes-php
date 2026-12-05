@@ -61,6 +61,41 @@ class Llm
     }
 
     /**
+     * Probe the LLM server once per request: GET /props at the server
+     * root (not under the /v1 API prefix). The server counts as up when
+     * it answers with any HTTP status; connection error or timeout
+     * counts as down. Memoized so a dead LLM costs at most one short
+     * HTTP call per request, no matter how many callers there are.
+     *
+     * @return array{0:bool,1:mixed} [up, decoded body or null]
+     */
+    private static function probeProps(Config $conf): array
+    {
+        static $probe = null;
+        if ($probe !== null) {
+            return $probe;
+        }
+        try {
+            $root = preg_replace('#/v1$#', '', rtrim($conf->get('llm', 'base_url'), '/'));
+            [$status, $decoded] = Http::request('GET', $root . '/props', null, 3);
+            $probe = [true, $decoded];
+        } catch (\Throwable) {
+            // Unreachable server (connection error / timeout): down.
+            $probe = [false, null];
+        }
+        return $probe;
+    }
+
+    /**
+     * Whether the LLM server is reachable (answers to any HTTP request).
+     * Drives the client's "LLM down" header indicator.
+     */
+    public static function serverUp(Config $conf): bool
+    {
+        return self::probeProps($conf)[0];
+    }
+
+    /**
      * Reasoning levels the LLM server actually accepts, as reported by
      * GET /props → chat_template_caps.reasoning_effort_levels (llama.cpp
      * b129xx+). 'none' is always prepended: every template accepts it
@@ -68,8 +103,6 @@ class Llm
      *
      * Returns [] when the server is unreachable, too old (no caps), or
      * reports no levels — callers then fall back to self::LEVELS.
-     * Cached per request: one HTTP call no matter how many LLM calls
-     * happen within the same request.
      *
      * @return list<string>
      */
@@ -80,15 +113,12 @@ class Llm
             return $cache;
         }
         // [] both as the default (server unreachable / no caps → callers
-        // fall back to self::LEVELS) and as a memo of a failed lookup,
-        // so a dead LLM costs at most one short HTTP call per request.
+        // fall back to self::LEVELS) and as a memo of a failed lookup.
         $cache = [];
-        try {
-            // /props lives at the server root, not under the /v1 API prefix.
-            $root = preg_replace('#/v1$#', '', rtrim($conf->get('llm', 'base_url'), '/'));
-            [$status, $decoded] = Http::request('GET', $root . '/props', null, 3);
-            $levels = is_array($decoded) ? ($decoded['chat_template_caps']['reasoning_effort_levels'] ?? null) : null;
-            if ($status === 200 && is_array($levels)) {
+        [$up, $decoded] = self::probeProps($conf);
+        if ($up && is_array($decoded)) {
+            $levels = $decoded['chat_template_caps']['reasoning_effort_levels'] ?? null;
+            if (is_array($levels)) {
                 $levels = array_values(array_filter(array_map(
                     static fn ($l): string => strtolower(trim((string) $l)),
                     $levels
@@ -97,8 +127,6 @@ class Llm
                     $cache = array_values(array_unique(array_merge(['none'], $levels)));
                 }
             }
-        } catch (\Throwable) {
-            // Unreachable server or malformed response: fall back to LEVELS.
         }
         return $cache;
     }

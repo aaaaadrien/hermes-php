@@ -404,8 +404,35 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#select-langue {
+/* Indicateur de statut du LLM (collé au sélecteur de langue) :
+   pastille verte quand le serveur répond, rouge pulsée sinon.
+   L'infobulle est posée par JS (selon l'état + la locale courante). */
+.llm-status {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--texte-doux);
+  flex-shrink: 0;
+  cursor: default;
+}
+.llm-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.llm-dot-up { background: var(--ok); }
+.llm-dot-down {
+  background: var(--erreur);
+  animation: llm-pulse 1.6s ease-in-out infinite;
+}
+@keyframes llm-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+#select-langue {
   padding: 2px 4px;
   border: 1px solid var(--bordure);
   border-radius: 6px;
