@@ -939,9 +939,32 @@ class Tools
 
     /**
      * Speech synthesis of a text. Not an LLM tool: called from the interface.
+     *
+     * When audio.split_tts is enabled, the text is split into sentences and
+     * each piece is synthesized separately (audio.cpp crashes on long texts),
+     * then the WAV pieces are concatenated into a single file.
+     *
      * @return array{0:string, 1:string} [donnees_audio, mime]
      */
     public static function generateTts(string $text, Config $conf): array
+    {
+        $text = trim($text);
+        if ($text === '') {
+            throw new \RuntimeException(Lang::t('tts.empty_text'));
+        }
+        if ($conf->getbool('audio', 'split_tts', false)) {
+            return self::generateTtsSplit($text, $conf);
+        }
+        return self::synthOne($text, $conf);
+    }
+
+    /**
+     * One TTS request to audio.cpp (unchanged wire format: input/model/voice/
+     * language). Long timeout: synthesis can be slow on a big chunk.
+     *
+     * @return array{0:string, 1:string} [corps, mime]
+     */
+    private static function synthOne(string $text, Config $conf): array
     {
         $baseUrl = rtrim($conf->get('audio', 'base_url', 'http://localhost:8083'), '/');
         $endpoint = $conf->get('audio', 'endpoint', '/v1/audio/speech');
@@ -986,6 +1009,162 @@ class Tools
         }
         $mime = trim(explode(';', $mime)[0]) ?: 'audio/mpeg';
         return [(string) $raw, $mime];
+    }
+
+    /**
+     * Split + synthesize piece by piece + concatenate. A failure on any piece
+     * fails the whole generation (routeTts answers 502).
+     *
+     * @return array{0:string, 1:string}
+     */
+    private static function generateTtsSplit(string $text, Config $conf): array
+    {
+        $pieces = self::splitSentences($text);
+        $wavs = [];
+        $mime = 'audio/wav';
+        foreach ($pieces as $piece) {
+            [$body, $pieceMime] = self::synthOne($piece, $conf);
+            $wavs[] = $body;
+            $mime = $pieceMime;
+        }
+        if (count($wavs) === 1) {
+            // Single piece: no concatenation needed.
+            return [$wavs[0], $mime];
+        }
+        return [self::concatWav($wavs), $mime];
+    }
+
+    /**
+     * Cut the text into sentences (break after . ! ? followed by whitespace,
+     * optional closing quote kept with the sentence), then apply a safety
+     * net: any piece longer than $maxChars is cut at punctuation, else at a
+     * space, else hard-cut (piece without any punctuation at all).
+     *
+     * @return string[]
+     */
+    private static function splitSentences(string $text, int $maxChars = 500): array
+    {
+        // Coupe après . ! ? ; un guillemet fermant éventuel est capturé puis
+        // réattaché au morceau précédent (il appartient à la phrase).
+        // Pas de PREG_SPLIT_NO_EMPTY : il supprimerait les séparateurs vides
+        // et casserait l'alternance morceau/séparateur.
+        $parts = preg_split('~(?<=[.!?])(["\'»”’]*)\s+~u', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false || $parts === []) {
+            $parts = [$text];
+        }
+        $raw = [];
+        foreach ($parts as $i => $part) {
+            if ($i % 2 === 1) {
+                // Séparateur capturé (guillemet) : on le recolle au morceau précédent.
+                if ($raw !== []) {
+                    $raw[count($raw) - 1] .= $part;
+                }
+                continue;
+            }
+            $raw[] = $part;
+        }
+        $out = [];
+        foreach ($raw as $part) {
+            $part = trim($part);
+            while (mb_strlen($part) > $maxChars) {
+                $head = mb_substr($part, 0, $maxChars);
+                $cut = false;
+                foreach (['. ', '! ', '? '] as $p) {
+                    $pos = mb_strrpos($head, $p);
+                    if ($pos !== false && $pos > 0) {
+                        $cut = $pos + 1; // keep the punctuation with the piece
+                        break;
+                    }
+                }
+                if ($cut === false) {
+                    $pos = mb_strrpos($head, ' ');
+                    $cut = ($pos !== false && $pos > 0) ? $pos : $maxChars;
+                }
+                $out[] = rtrim(mb_substr($part, 0, $cut));
+                $part = ltrim(mb_substr($part, $cut));
+            }
+            if ($part !== '') {
+                $out[] = $part;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Concatenate PCM WAV bodies into a single WAV: verify homogeneous format
+     * (sample rate, channels, bit depth), glue the PCM data, rewrite a 44-byte
+     * RIFF/WAVE header. Throws if a body is not a readable WAV or formats differ.
+     *
+     * @param string[] $wavs Complete WAV bodies (header included).
+     */
+    private static function concatWav(array $wavs): string
+    {
+        $fmt = null;
+        $pcm = '';
+        foreach ($wavs as $wav) {
+            $info = self::wavPcm($wav);
+            if ($info === null) {
+                throw new \RuntimeException(Lang::t('tts.error', ['msg' => 'impossible de concaténer : réponse non-WAV']));
+            }
+            $key = $info['sampleRate'] . '|' . $info['channels'] . '|' . $info['bits'];
+            if ($fmt === null) {
+                $fmt = $key;
+            } elseif ($fmt !== $key) {
+                throw new \RuntimeException(Lang::t('tts.error', ['msg' => 'impossible de concaténer : formats hétérogènes']));
+            }
+            $pcm .= $info['data'];
+        }
+        if ($fmt === null) {
+            throw new \RuntimeException(Lang::t('tts.error', ['msg' => 'impossible de concaténer : aucun morceau WAV']));
+        }
+        [$sampleRate, $channels, $bits] = array_map('intval', explode('|', $fmt));
+        $byteRate = (int) ($sampleRate * $channels * $bits / 8);
+        $blockAlign = (int) ($channels * $bits / 8);
+        $dataLen = strlen($pcm);
+        $riffLen = 36 + $dataLen; // 44 bytes of header in total
+        $hdr = 'RIFF' . pack('V', $riffLen) . 'WAVE'
+            . 'fmt ' . pack('V', 16) . pack('v', 1) . pack('v', $channels)
+            . pack('V', $sampleRate) . pack('V', $byteRate)
+            . pack('v', $blockAlign) . pack('v', $bits)
+            . 'data' . pack('V', $dataLen);
+        return $hdr . $pcm;
+    }
+
+    /**
+     * Extract the PCM data of a WAV (first 'data' chunk), reading sample rate /
+     * channels / bits from the 'fmt ' chunk. Null if not a readable RIFF/WAVE.
+     *
+     * @return array{sampleRate:int, channels:int, bits:int, data:string}|null
+     */
+    private static function wavPcm(string $wav): ?array
+    {
+        if (strlen($wav) < 12 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') {
+            return null;
+        }
+        $pos = 12;
+        $len = strlen($wav);
+        $sampleRate = 0;
+        $channels = 0;
+        $bits = 0;
+        $data = null;
+        while ($pos + 8 <= $len) {
+            $id = substr($wav, $pos, 4);
+            $size = unpack('V', substr($wav, $pos + 4, 4))[1];
+            $body = $pos + 8;
+            if ($id === 'fmt ' && $size >= 16 && $body + 16 <= $len) {
+                $channels = unpack('v', substr($wav, $body + 2, 2))[1];
+                $sampleRate = unpack('V', substr($wav, $body + 4, 4))[1];
+                $bits = unpack('v', substr($wav, $body + 14, 2))[1];
+            } elseif ($id === 'data') {
+                $data = substr($wav, $body, $size);
+                break;
+            }
+            $pos = $body + $size + ($size & 1); // chunks are word-aligned
+        }
+        if ($data === null || $sampleRate <= 0 || $channels <= 0 || $bits <= 0) {
+            return null;
+        }
+        return ['sampleRate' => $sampleRate, 'channels' => $channels, 'bits' => $bits, 'data' => $data];
     }
     // ------------------------------------------------------------------
     // File generation (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp)

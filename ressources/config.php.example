@@ -61,6 +61,7 @@ return array (
     'voice' => 'Sohee',
     'language' => 'fr',
     'tts' => 'true',
+    'split_tts' => 'false',
   ),
   'agent' => 
   array (

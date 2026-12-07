@@ -700,6 +700,9 @@ function routeUsersUpdate(Config $conf, int $id, array $in): never
 
 function routeTts(Config $conf, array $in): never
 {
+    // Split TTS synthesizes several pieces sequentially: the .user.ini
+    // execution limit (300 s) must not cut the whole generation short.
+    set_time_limit(900);
     $text = (string) ($in['texte'] ?? '');
     $msgId = (int) ($in['message_id'] ?? 0);
     if (trim($text) === '') {
