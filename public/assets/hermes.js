@@ -293,6 +293,13 @@ function updateLlmStatus(up) {
   // Tooltip follows the state and the current locale (re-applied on
   // hermes:langchange).
   $('llm-status').title = llmStatusUp ? t('header.llm_up') : t('header.llm_down');
+  // Status text: "Statut (model-name) :" when model is known, else "Statut :".
+  const statusSpan = $('llm-status').querySelector('span:first-child');
+  if (CONFIG.llm_model_name) {
+    statusSpan.textContent = t('header.status_model', { model: CONFIG.llm_model_name });
+  } else {
+    statusSpan.textContent = t('header.status');
+  }
 }
 
 async function pollLlmStatus() {

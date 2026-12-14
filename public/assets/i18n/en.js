@@ -36,6 +36,7 @@ window.HERMES_I18N.en = {
   'header.llm_down': 'The LLM server is not responding',
   'header.llm_up': 'The LLM server is responding',
   'header.status': 'Status:',
+  'header.status_model': 'Status ({model}) :',
 
   // --- Chat ---
   'chat.ephemeral_banner': 'Ephemeral mode — this conversation is not saved',

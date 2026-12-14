@@ -36,6 +36,7 @@ window.HERMES_I18N.ru = {
   'header.llm_down': 'Сервер LLM не отвечает',
   'header.llm_up': 'Сервер LLM отвечает',
   'header.status': 'Статус:',
+  'header.status_model': 'Статус ({model}) :',
 
   // --- Чат ---
   'chat.ephemeral_banner': 'Временный режим — эта беседа не сохраняется',

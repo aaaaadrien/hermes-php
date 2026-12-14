@@ -363,6 +363,9 @@ function routeConfig(Config $conf, ?array $user): never
         // LLM server reachability: initial state of the client's header
         // indicator (then polled via /api/llm_status every 30 s).
         'llm_up' => Llm::serverUp($conf),
+        // Detected model name via GET /v1/models (first entry in the list);
+        // falls back to the config value when the server is unreachable.
+        'llm_model_name' => Llm::detectedModelName($conf) ?: $conf->get('llm', 'model', ''),
         'model' => $conf->get('llm', 'model', ''),
         'theme' => $theme,
         'authentifie' => $user !== null,

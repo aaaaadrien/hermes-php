@@ -87,6 +87,36 @@ class Llm
     }
 
     /**
+     * Detect the running model name via the standard /v1/models endpoint
+     * (OpenAI-compatible API). Memoized per request.
+     * Returns null when the server is unreachable or the response has no
+     * models.
+     */
+    public static function detectedModelName(Config $conf): ?string
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        try {
+            $root = preg_replace('#/v1$#', '', rtrim($conf->get('llm', 'base_url'), '/'));
+            [$status, $decoded] = Http::request('GET', $root . '/v1/models', null, 3);
+            if ($status === 200 && is_array($decoded) && isset($decoded['data'][0]['id'])) {
+                $cache = trim((string) $decoded['data'][0]['id']);
+            } else {
+                // Fallback: try without /v1 prefix (some servers expose /models).
+                [$status, $decoded] = Http::request('GET', $root . '/models', null, 3);
+                if ($status === 200 && is_array($decoded) && isset($decoded['data'][0]['id'])) {
+                    $cache = trim((string) $decoded['data'][0]['id']);
+                }
+            }
+        } catch (\Throwable) {
+            // Unreachable server: no model name.
+        }
+        return $cache;
+    }
+
+    /**
      * Whether the LLM server is reachable (answers to any HTTP request).
      * Drives the client's "LLM down" header indicator.
      */
