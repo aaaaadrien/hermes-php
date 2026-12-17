@@ -513,7 +513,7 @@ function routeConversationsDelete(Config $conf, ?array $user, int $id): never
  * GET: current active share or 404. POST: create (409 if one is
  * already active). DELETE: revoke. Owner only.
  */
-function routeConversationShare(string $methode, ?array $user, int $id): never
+function routeConversationShare(Config $conf, string $methode, ?array $user, int $id): never
 {
     if ($user === null) {
         json_err(Lang::t('share.not_found'), 404);
@@ -526,7 +526,7 @@ function routeConversationShare(string $methode, ?array $user, int $id): never
         json_out([
             'active' => true,
             'token' => $partage['token'],
-            'url' => '/share/' . $partage['token'],
+            'url' => appBasePath($conf) . '/share/' . $partage['token'],
             'created_at' => $partage['created_at'],
         ]);
     }
@@ -542,7 +542,7 @@ function routeConversationShare(string $methode, ?array $user, int $id): never
             'ok' => true,
             'message' => $msg,
             'token' => $token,
-            'url' => '/share/' . $token,
+            'url' => appBasePath($conf) . '/share/' . $token,
         ]);
     }
     if ($methode === 'DELETE') {
@@ -1515,7 +1515,7 @@ function routeApi(Config $conf, string $methode, string $path): never
     if ($ressource === 'conversations') {
         // Share sub-route: /api/conversations/{id}/share (GET/POST/DELETE).
         if (($parts[3] ?? '') === 'share') {
-            routeConversationShare($methode, $requiredUser, (int) $sous);
+            routeConversationShare($conf, $methode, $requiredUser, (int) $sous);
         }
         if ($methode === 'GET' && $sous === '') {
             routeConversationsList($conf, $requiredUser);
