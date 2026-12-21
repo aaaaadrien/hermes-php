@@ -60,6 +60,7 @@ window.HERMES_I18N.ru = {
   'chat.you': 'Вы',
   'chat.dictation_stop': 'Остановить диктант',
   'chat.dictation_transcribing': 'Идёт расшифровка…',
+  'chat.thinking': 'Размышление',
 
   // --- Список бесед ---
   'conv.new': 'Новая беседа',

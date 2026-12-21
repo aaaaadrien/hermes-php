@@ -60,6 +60,7 @@ window.HERMES_I18N.en = {
   'chat.you': 'You',
   'chat.dictation_stop': 'Stop dictation',
   'chat.dictation_transcribing': 'Transcribing…',
+  'chat.thinking': 'Reasoning',
 
   // --- Conversation list ---
   'conv.new': 'New conversation',

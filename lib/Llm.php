@@ -268,12 +268,15 @@ class Llm
      *
      * @param list<array<string,mixed>> $messages
      * @param callable(string):void $onDelta called for each text fragment
+     * @param callable(string):void|null $onReasoning called for each thinking
+     *        fragment (thinking models), null to ignore the reasoning
      * @return string complete assembled text
      */
     public function completion_stream(
         array $messages,
         callable $onDelta,
         ?string $niveauUser = null,
+        ?callable $onReasoning = null,
     ): string {
         $payload = [
             'model' => $this->model,
@@ -286,7 +289,7 @@ class Llm
         if ($extra !== []) {
             $payload = array_merge($payload, $extra);
             try {
-                return $this->stream($payload, $onDelta);
+                return $this->stream($payload, $onDelta, $onReasoning);
             } catch (RequestAbortedException $e) {
                 throw $e; // Stop by the user: no new attempt.
             } catch (\Throwable) {
@@ -300,7 +303,7 @@ class Llm
                 ];
             }
         }
-        return $this->stream($payload, $onDelta);
+        return $this->stream($payload, $onDelta, $onReasoning);
     }
 
     /** Non-streaming POST /chat/completions, returns choices[0].message. */
@@ -330,7 +333,7 @@ class Llm
     }
 
     /** POST /chat/completions streaming SSE. */
-    private function stream(array $payload, callable $onDelta): string
+    private function stream(array $payload, callable $onDelta, ?callable $onReasoning = null): string
     {
         $timeout = $this->conf->getint('llm', 'timeout', 600);
         return Http::streamSse(
@@ -340,6 +343,7 @@ class Llm
             $timeout,
             $onDelta,
             $this->checkStop,
+            $onReasoning,
         );
     }
 }

@@ -167,10 +167,13 @@ class Http
     /**
      * SSE streaming of an LLM request (OpenAI-compatible).
      *
-     * Calls $onDelta(string $texte) for each content fragment received.
-     * Returns the complete assembled content.
+     * Calls $onDelta(string $texte) for each content fragment received, and
+     * $onReasoning(string $texte) for each reasoning fragment (thinking
+     * models: delta.reasoning_content). Returns the complete assembled
+     * content (reasoning excluded).
      *
      * @param callable(string):void $onDelta
+     * @param callable(string):void|null $onReasoning called for each thinking fragment
      * @param callable():bool|null $checkStop if non-null and returns true, the
      *        transfer to the LLM is killed and RequestAbortedException is raised
      *        (it carries the partial text already received)
@@ -183,6 +186,7 @@ class Http
         int $timeout,
         callable $onDelta,
         ?callable $checkStop = null,
+        ?callable $onReasoning = null,
     ): string {
         $ch = curl_init($url);
         $buffer = '';
@@ -190,7 +194,7 @@ class Http
 
         // SSE events are separated by an empty line: the stream is split
         // into complete blocks as it flows (a chunk can cut a block in two).
-        $onChunk = function ($ch, string $chunk) use (&$buffer, &$complet, $onDelta): int {
+        $onChunk = function ($ch, string $chunk) use (&$buffer, &$complet, $onDelta, $onReasoning): int {
             $buffer .= $chunk;
             while (($pos = strpos($buffer, "\n\n")) !== false) {
                 $bloc = substr($buffer, 0, $pos);
@@ -203,11 +207,16 @@ class Http
                         }
                         $json = json_decode($data, true);
                         if (is_array($json)) {
-                            $delta = $json['choices'][0]['delta']['content']
-                                ?? $json['choices'][0]['delta']['reasoning_delta'] ?? null;
+                            $delta = $json['choices'][0]['delta']['content'] ?? null;
                             if (is_string($delta) && $delta !== '') {
                                 $complet .= $delta;
                                 $onDelta($delta);
+                            }
+                            // Thinking models (llama.cpp): the reasoning
+                            // arrives in delta.reasoning_content, separately.
+                            $deltaThinking = $json['choices'][0]['delta']['reasoning_content'] ?? null;
+                            if (is_string($deltaThinking) && $deltaThinking !== '' && $onReasoning !== null) {
+                                $onReasoning($deltaThinking);
                             }
                         }
                     }

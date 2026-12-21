@@ -1233,10 +1233,12 @@ function routeChat(Config $conf, ?array $user): void
                 throw new RequestAbortedException(Lang::t('chat.stopped'));
             }
             sseSend('etape', ['texte' => Lang::t('chat.step_writing')]);
+            $thinkingSynthesis = ''; // thinking of the final synthesis (thinking models)
             try {
                 $final = $llm->completion($llmMessages, null, null, $userLevel);
                 $finalText = (string) ($final['content']
                     ?? $final['reasoning_content'] ?? '');
+                $thinkingSynthesis = (string) ($final['reasoning_content'] ?? '');
             } catch (RequestAbortedException $e) {
                 throw $e;
             } catch (\Throwable $e) {
@@ -1256,6 +1258,7 @@ function routeChat(Config $conf, ?array $user): void
                         ?? $retryResult['reasoning_content'] ?? '');
                     if (trim($retryText) !== '' && !str_contains($retryText, $tagOuverture)) {
                         $finalText = $retryText;
+                        $thinkingSynthesis = (string) ($retryResult['reasoning_content'] ?? '');
                     } else {
                         // Second attempt: remove the tags from the original text
                         // and add a user message to force a response.
@@ -1271,6 +1274,7 @@ function routeChat(Config $conf, ?array $user): void
                                     ?? $forceResult['reasoning_content'] ?? '');
                                 if (trim($forceText) !== '' && !str_contains($forceText, $tagOuverture)) {
                                     $finalText = $forceText;
+                                    $thinkingSynthesis = (string) ($forceResult['reasoning_content'] ?? '');
                                 }
                             } catch (\Throwable $e) {
                                 $finalText = Lang::t('chat.model_failed', ['msg' => $e->getMessage()]);
@@ -1309,6 +1313,9 @@ function routeChat(Config $conf, ?array $user): void
                 }
             }
 
+            if ($thinkingSynthesis !== '') {
+                sseSend('thinking', ['texte' => $thinkingSynthesis]);
+            }
             sseSend('delta', ['texte' => $finalText]);
             if ($responseParts !== []) {
                 sseSend('pieces_jointes', ['pieces' => $responseParts]);
@@ -1316,21 +1323,29 @@ function routeChat(Config $conf, ?array $user): void
             $msgIdAsst = null;
             if ($persistent) {
                 $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
-                $metadata = json_encode(['duree_ms' => $duration, 'raisonnement' => $userLevel ?? ''], JSON_UNESCAPED_UNICODE);
+                $metaMsg = ['duree_ms' => $duration, 'raisonnement' => $userLevel ?? ''];
+                if ($thinkingSynthesis !== '') {
+                    $metaMsg['thinking'] = $thinkingSynthesis;
+                }
+                $metadata = json_encode($metaMsg, JSON_UNESCAPED_UNICODE);
                 Conversations::addMessage($convId, $userId, 'assistant', $finalText, $responseParts, '', $metadata);
                 $msgIdAsst = (int) Database::pdo()->lastInsertId();
             }
             $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
-            sseSend('fin', ['conversation_id' => $convId, 'texte' => $finalText, 'message_id' => $msgIdAsst, 'duree_ms' => $duration]);
+            sseSend('fin', ['conversation_id' => $convId, 'texte' => $finalText, 'message_id' => $msgIdAsst, 'duree_ms' => $duration, 'thinking' => $thinkingSynthesis]);
         } else {
             // --- Direct response (streaming) ---
             sseSend('etape', ['texte' => Lang::t('chat.step_generation')]);
             $text = '';
+            $thinking = ''; // thinking content (thinking models), streamed live
             $arrete = false;
             try {
                 $text = $llm->completion_stream($llmMessages, function (string $delta) {
                     sseSend('delta', ['texte' => $delta]);
-                }, $userLevel);
+                }, $userLevel, function (string $delta) use (&$thinking) {
+                    $thinking .= $delta;
+                    sseSend('thinking', ['texte' => $delta]);
+                });
             } catch (RequestAbortedException $e) {
                 // Stop by the user: keep the partial text.
                 $text = $e->getPartiel();
@@ -1346,7 +1361,11 @@ function routeChat(Config $conf, ?array $user): void
             $msgIdAsst = null;
             if ($persistent) {
                 $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
-                $metadata = json_encode(['duree_ms' => $duration, 'raisonnement' => $userLevel ?? ''], JSON_UNESCAPED_UNICODE);
+                $metaMsg = ['duree_ms' => $duration, 'raisonnement' => $userLevel ?? ''];
+                if ($thinking !== '') {
+                    $metaMsg['thinking'] = $thinking;
+                }
+                $metadata = json_encode($metaMsg, JSON_UNESCAPED_UNICODE);
                 Conversations::addMessage($convId, $userId, 'assistant', $text, [], '', $metadata);
                 $msgIdAsst = (int) Database::pdo()->lastInsertId();
             }
@@ -1354,7 +1373,7 @@ function routeChat(Config $conf, ?array $user): void
                 // On stop, the client is already gone: the fin event
                 // would serve no one.
                 $duration = $requestStart > 0 ? round(microtime(true) * 1000 - $requestStart, 1) : null;
-                sseSend('fin', ['conversation_id' => $convId, 'texte' => $text, 'message_id' => $msgIdAsst, 'duree_ms' => $duration]);
+                sseSend('fin', ['conversation_id' => $convId, 'texte' => $text, 'message_id' => $msgIdAsst, 'duree_ms' => $duration, 'thinking' => $thinking]);
             }
         }
     } catch (RequestAbortedException $e) {

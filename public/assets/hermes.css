@@ -640,10 +640,54 @@ html, body {
   padding: 4px 0;
 }
 
+/* Thinking (reasoning mode) : collapsible panel */
+.msg-thinking {
+  border: 1px solid var(--bordure);
+  border-left: 3px solid var(--primaire);
+  border-radius: 10px;
+  background: var(--surface);
+  margin: 6px 0;
+  font-size: 0.85rem;
+  overflow: hidden;
+}
+.msg-thinking-title {
+  padding: 8px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  color: var(--texte-doux);
+  font-weight: 500;
+  user-select: none;
+}
+.msg-thinking-title .spinner {
+  width: 12px; height: 12px;
+  border: 2px solid var(--bordure);
+  border-top-color: var(--primaire);
+  border-radius: 50%;
+  animation: tourn 0.7s linear infinite;
+  margin-left: auto;
+}
+.msg-thinking-body {
+  padding: 10px 12px;
+  color: var(--texte-doux);
+  font-style: italic;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow-y: auto;
+}
+/* Collapsed: the whole panel is hidden (title + body); only the 🧠 button
+   in the footer stays visible to reopen it. */
+.msg-thinking.collapsed { display: none; }
+
 /* TTS / Info */
 .msg-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
 .msg-tts-left { display: flex; gap: 4px; }
-.msg-info-right { display: flex; gap: 4px; justify-content: flex-end; }
+/* margin-left:auto : le bouton 🧠 reste aligné à droite même quand la
+   zone TTS (msg-tts-left) est absente (TTS désactivé). */
+.msg-info-right { display: flex; gap: 4px; justify-content: flex-end; margin-left: auto; }
 .msg-info-btn,
 .msg-tts-left button {
   background: none;

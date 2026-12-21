@@ -752,7 +752,9 @@ function ajouterMessage(role, texte, pieces, audioB64 = null, messageId = null, 
   const icone = role === 'user' ? '👤' : '📜';
   const nomMeta = role === 'user' ? (USER ? USER.username : t('chat.you')) : 'Hermes';
   const ttsHtml = (role === 'assistant' && CONFIG.tts_enabled) ? '<div class="msg-tts-left"></div>' : '';
-  const infoHtml = (role === 'assistant' && CONFIG.tts_enabled) ? '<div class="msg-info-right"></div>' : '';
+  // Zone d'info (boutons 🧠/ℹ️) : rendue pour tout message assistant,
+  // même sans TTS (le bouton thinking n'en dépend pas).
+  const infoHtml = (role === 'assistant') ? '<div class="msg-info-right"></div>' : '';
   msg.innerHTML =
     '<div class="msg-icon">' + icone + '</div>'
     + '<div class="msg-body">'
@@ -775,6 +777,12 @@ function ajouterMessage(role, texte, pieces, audioB64 = null, messageId = null, 
   }
   if (pieces && pieces.length) {
     rendrePieces(msg.querySelector('.msg-attachments'), pieces);
+  }
+  // Persisted thinking (reasoning models): collapsed panel + 🧠 button.
+  if (role === 'assistant' && meta && meta.thinking) {
+    const panel = createThinkingPanel(msg, false);
+    fillThinkingPanel(panel, meta.thinking, false);
+    addThinkingButton(msg);
   }
   if (messageId) msg.dataset.messageId = messageId;
   if (role === 'assistant' && CONFIG.tts_enabled && texte) {
@@ -858,6 +866,71 @@ function ajouterTts(msg, texte, audioB64 = null, meta = null) {
   });
   zoneTts.appendChild(btnGen);
   zoneTts.appendChild(btnPlay);
+}
+
+// ============================ Thinking mode ============================
+// Collapsible panel showing the model's reasoning (meta.thinking or
+// 'thinking' SSE events). Created on the fly during streaming, collapsed
+// as soon as the answer starts, persisted in the database for reloads.
+
+/**
+ * Creates the thinking panel (inserted before the footer) and returns it.
+ * @param {boolean} streaming true = expanded with spinner (reasoning in progress)
+ */
+function createThinkingPanel(msg, streaming) {
+  const existing = msg.querySelector('.msg-thinking');
+  if (existing) existing.remove();
+  const panel = document.createElement('div');
+  panel.className = 'msg-thinking' + (streaming ? '' : ' collapsed');
+  panel.innerHTML =
+    '<div class="msg-thinking-title"><span>🧠 ' + esc(t('chat.thinking')) + '</span>'
+    + (streaming ? '<span class="spinner"></span>' : '') + '</div>'
+    + '<div class="msg-thinking-body"></div>';
+  panel.querySelector('.msg-thinking-title').addEventListener('click', () => {
+    panel.classList.toggle('collapsed');
+  });
+  // The footer is nested inside .msg-body: the panel is inserted just
+  // before it (after the content and attachments).
+  const body = msg.querySelector('.msg-body');
+  const footer = body.querySelector('.msg-footer');
+  body.insertBefore(panel, footer);
+  return panel;
+}
+
+/** Fills the body: plain text during streaming, markdown once finished. */
+function fillThinkingPanel(panel, text, streaming) {
+  const body = panel.querySelector('.msg-thinking-body');
+  if (streaming) {
+    body.textContent = text;
+  } else {
+    body.innerHTML = renderMarkdown(text);
+  }
+}
+
+/** Adds the 🧠 button (footer) that expands/collapses the panel. */
+function addThinkingButton(msg) {
+  const zone = msg.querySelector('.msg-info-right');
+  if (!zone || zone.querySelector('.msg-thinking-btn')) return;
+  const btn = document.createElement('button');
+  btn.textContent = '🧠';
+  btn.className = 'msg-info-btn msg-thinking-btn';
+  btn.title = t('chat.thinking');
+  btn.addEventListener('click', () => {
+    const panel = msg.querySelector('.msg-thinking');
+    if (panel) panel.classList.toggle('collapsed');
+  });
+  zone.insertBefore(btn, zone.firstChild);
+}
+
+/** Finalizes the panel being streamed: collapsed, markdown, 🧠 button. */
+function finalizeThinkingPanel(asst) {
+  if (!asst.thinkingEl) return;
+  asst.thinkingEl.classList.add('collapsed');
+  const spinner = asst.thinkingEl.querySelector('.msg-thinking-title .spinner');
+  if (spinner) spinner.remove();
+  fillThinkingPanel(asst.thinkingEl, asst.thinkingText || '', false);
+  addThinkingButton(asst.msg);
+  asst.thinkingEl = null;
 }
 
 function base64ToBlob(b64) {
@@ -1053,6 +1126,8 @@ function finaliserAssistant(asst) {
   if (asst.raf) { cancelAnimationFrame(asst.raf); asst.raf = null; }
   asst.contenu.innerHTML = renderMarkdown(asst.texte);
   if (asst.etape) asst.etape.classList.add('hidden');
+  // Voluntary stop: the thinking panel is still streaming, freeze it.
+  finalizeThinkingPanel(asst);
   defilerBas();
 }
 
@@ -1191,8 +1266,20 @@ function onSse(evenement, p) {
       }
       break;
     }
+    case 'thinking':
+      // Model reasoning streaming live: expanded panel, plain text.
+      if (!asst.thinkingEl) {
+        asst.thinkingEl = createThinkingPanel(asst.msg, true);
+        asst.thinkingText = '';
+      }
+      asst.thinkingText += p.texte;
+      fillThinkingPanel(asst.thinkingEl, asst.thinkingText, true);
+      defilerBas();
+      break;
     case 'delta':
       if (asst.etape) asst.etape.classList.add('hidden');
+      // The answer arrives: the thinking collapses (toggle via 🧠).
+      finalizeThinkingPanel(asst);
       asst.texte += p.texte;
       majContenuIa(asst);
       break;
@@ -1202,6 +1289,7 @@ function onSse(evenement, p) {
       break;
     case 'erreur':
       if (asst.etape) asst.etape.classList.add('hidden');
+      finalizeThinkingPanel(asst);
       asst.contenu.innerHTML = (asst.texte ? renderMarkdown(asst.texte) + '<br>' : '')
         + '<span style="color:var(--erreur)">⚠️ ' + esc(p.message) + '</span>';
       break;
@@ -1212,6 +1300,20 @@ function onSse(evenement, p) {
         asst.msg.dataset.durationMs = p.duree_ms;
         asst.meta = asst.meta || {};
         asst.meta.duree_ms = p.duree_ms;
+      }
+      if (p.thinking) {
+        asst.meta = asst.meta || {};
+        asst.meta.thinking = p.thinking;
+        if (asst.thinkingEl) {
+          // Panel still streaming: finalize (markdown + button).
+          finalizeThinkingPanel(asst);
+        } else if (!asst.msg.querySelector('.msg-thinking')) {
+          // No delta received (edge case): collapsed panel directly.
+          const panel = createThinkingPanel(asst.msg, false);
+          fillThinkingPanel(panel, p.thinking, false);
+          addThinkingButton(asst.msg);
+        }
+        // Otherwise: already finalized during streaming, nothing to do.
       }
       if (asst.texte && CONFIG.tts_enabled) ajouterTts(asst.msg, asst.texte, null, asst.meta);
       if (USER) chargerConversations();
