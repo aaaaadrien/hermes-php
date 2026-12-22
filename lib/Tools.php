@@ -28,7 +28,7 @@ class Tools
     private const AUDIO_WHISPER_DIRECTES = ['.wav', '.mp3', '.ogg'];
 
     /** Browser User-Agent for reading web pages. */
-    private const USER_AGENT_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+    private const USER_AGENT_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36';
 
     // ------------------------------------------------------------------
     // Outils web
