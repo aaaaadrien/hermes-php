@@ -36,7 +36,6 @@ window.HERMES_I18N.fr = {
   'header.llm_down': 'Le serveur LLM ne répond pas',
   'header.llm_up': 'Le serveur LLM répond',
   'header.status': 'Statut :',
-  'header.status_model': 'Statut ({model}) :',
 
   // --- Chat ---
   'chat.ephemeral_banner': "Mode éphémère — cette conversation n'est pas sauvegardée",
@@ -125,6 +124,33 @@ window.HERMES_I18N.fr = {
   'profile.current_password': 'Mot de passe actuel',
   'profile.new_password': 'Nouveau mot de passe',
   'profile.change_password': 'Changer le mot de passe',
+
+  // --- SSH (clé personnelle + outils) ---
+  'ssh.mode_read': 'SSH Lecture seule — commandes sur les serveurs distants',
+  'ssh.mode_write': 'SSH Lecture écriture — commandes sur les serveurs distants',
+  'ssh.profile_title': 'Clé SSH personnelle',
+  'ssh.profile_info': 'Enregistrez votre clé privée SSH pour autoriser l\'IA à se connecter à vos serveurs distants. La clé est chiffrée en base. La passphrase saisie ici sert uniquement à valider l\'enregistrement de la clé : elle n\'est jamais stockée et sera redemandée à chaque commande SSH.',
+  'ssh.key_label': 'Clé privée (PEM)',
+  'ssh.key_placeholder': '-----BEGIN OPENSSH PRIVATE KEY-----',
+  'ssh.passphrase_label': 'Passphrase (si la clé en est protégée une)',
+  'ssh.passphrase_placeholder': 'Passphrase de la clé',
+  'ssh.profile_passphrase_label': 'Passphrase (sert uniquement à valider la clé — jamais stockée)',
+  'ssh.passphrase_each_use': 'Passphrase redemandée à chaque commande SSH.',
+  'ssh.register_btn': 'Enregistrer la clé',
+  'ssh.delete_btn': 'Supprimer la clé',
+  'ssh.delete_confirm': 'Supprimer votre clé SSH personnelle ? L\'IA ne pourra plus exécuter de commandes SSH.',
+  'ssh.not_registered': 'Aucune clé SSH enregistrée.',
+  'ssh.registered': 'Clé enregistrée',
+  'ssh.fingerprint': 'Empreinte : {fp}',
+  'ssh.key_registered': 'Clé SSH enregistrée.',
+  'ssh.key_deleted': 'Clé SSH supprimée.',
+  'ssh.key_required': 'La clé privée SSH est requise.',
+  'ssh.passphrase_required': 'Passphrase requise.',
+  'ssh.unlock_title': 'Déverrouillage SSH',
+  'ssh.unlock_btn': 'Déverrouiller',
+  'ssh.unlock_cancel': 'Ignorer',
+  'ssh.unlock_countdown': 'Le serveur attend la passphrase — abandon dans {s} s.',
+  'ssh.unlock_memoriser': 'Mémoriser la passphrase 5 minutes (chiffrée en base)',
 
   // --- Modale config ---
   'config.title': 'Config système',

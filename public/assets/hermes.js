@@ -22,6 +22,7 @@ const ENUMS_CONFIG = {
   'amphores.mode': ['all', 'user', 'disabled'],
   'auth.authentification': ['none', 'userpass'],
   'web.secure_cookie': ['', 'true', 'false'],
+  'ssh.strict_host_key_checking': ['accept-new', 'yes', 'no'],
 };
 // Champs numériques connus : le config stocke les nombres en chaînes,
 // donc cette liste pilote le rendu en <input type="number"> (step/min/max).
@@ -51,6 +52,9 @@ const MARQUEUR_ARRET = '> ⏹ *Génération arrêtée.*'; // identique au serveu
 let modalAmphoreId = null;     // amphore en cours d'édition (null = création)
 let modalAmphoreGlobal = false; // création d'une amphore globale (admin)
 let theme = 'light';            // thème actuel
+let sshMode = 'read';           // mode SSH de la conversation courante ('read' / 'write')
+let sshStatus = null;           // statut de la clé SSH de l'utilisateur (modale profil)
+let sshUnlockTimer = null;      // décompte de la modale d'attente de passphrase
 
 // ============================ Utilitaires ============================
 const $ = (id) => document.getElementById(id);
@@ -290,16 +294,15 @@ function updateLlmStatus(up) {
   const dot = $('llm-dot');
   dot.classList.toggle('llm-dot-up', llmStatusUp);
   dot.classList.toggle('llm-dot-down', !llmStatusUp);
-  // Tooltip follows the state and the current locale (re-applied on
-  // hermes:langchange).
-  $('llm-status').title = llmStatusUp ? t('header.llm_up') : t('header.llm_down');
-  // Status text: "Statut (model-name) :" when model is known, else "Statut :".
-  const statusSpan = $('llm-status').querySelector('span:first-child');
-  if (CONFIG.llm_model_name) {
-    statusSpan.textContent = t('header.status_model', { model: CONFIG.llm_model_name });
-  } else {
-    statusSpan.textContent = t('header.status');
-  }
+  // Tooltip : le nom du modèle quand le serveur répond (le texte brut
+  // fait office d'infobulle), l'avertissement « ne répond pas » sinon.
+  // Réappliqué sur hermes:langchange.
+  $('llm-status').title = llmStatusUp
+    ? (CONFIG.llm_model_name || t('header.llm_up'))
+    : t('header.llm_down');
+  // Texte du statut : toujours le simple « Statut : » — le nom du
+  // modèle vit désormais dans l'infobulle.
+  $('llm-status').querySelector('span:first-child').textContent = t('header.status');
 }
 
 async function pollLlmStatus() {
@@ -329,6 +332,7 @@ function montrerApp() {
   $('login-screen').classList.add('hidden');
   $('app').classList.remove('hidden');
   rendreUser();
+  updateSshVisibility();
   if (CONFIG.amphores_mode === 'user' || CONFIG.amphores_mode === 'all') {
     chargerAmphores();
   }
@@ -347,7 +351,11 @@ function rendreUser() {
     const itemProfil = document.createElement('div');
     itemProfil.className = 'menu-item';
     itemProfil.textContent = t('menu.profile');
-    itemProfil.addEventListener('click', () => { menu.classList.add('hidden'); ouvrirModale('profil'); });
+    itemProfil.addEventListener('click', () => {
+      menu.classList.add('hidden');
+      ouvrirModale('profil');
+      loadSshStatus(); // statut de la clé SSH (section visible si outils activés)
+    });
     menu.appendChild(itemProfil);
 
     if (USER.is_admin) {
@@ -511,6 +519,192 @@ function mettreAJourIndicateurEphemere() {
   if (banniere) banniere.classList.toggle('hidden', !modeEphemere);
 }
 
+// ============================ SSH ============================
+// Outils SSH (ssh_exec / ssh_read_file / ssh_write_file) : la clé privée
+// est personnelle (modale profil), le mode de la conversation est basculé
+// par le bouton 🔒👁️/🔒🛠️ du header (près du statut LLM). La passphrase est
+// redemandée à chaque invocation via l'événement SSE ssh_passphrase_required
+// (modale unlock) ; la case « mémoriser 5 minutes » de la modale la stocke
+// chiffrée en base pour la durée ssh.passphrase_duration.
+
+/** Affiche/masque la bascule de mode selon la config et l'authentification. */
+function updateSshVisibility() {
+  const btn = $('btn-ssh-mode');
+  if (!btn) return;
+  const visible = !!USER && !!CONFIG.ssh_enabled && !CONFIG.ssh_block_write;
+  btn.classList.toggle('hidden', !visible);
+  updateSshModeButton();
+}
+
+/** Met à jour l'apparence du bouton de bascule de mode SSH. */
+function updateSshModeButton() {
+  const btn = $('btn-ssh-mode');
+  if (!btn) return;
+  const isWrite = sshMode === 'write';
+  btn.textContent = isWrite ? '🔒🛠️' : '🔒👁️';
+  btn.classList.toggle('active', isWrite);
+  btn.title = isWrite ? t('ssh.mode_write') : t('ssh.mode_read');
+}
+
+/** Bascule le mode SSH de la conversation courante (read ↔ write). */
+async function toggleSshMode() {
+  sshMode = sshMode === 'write' ? 'read' : 'write';
+  updateSshModeButton();
+  if (!conversationId) return; // nouvelle conversation : le mode suit à la création
+  try {
+    await api('api/conversations/' + conversationId, { method: 'PUT', body: { mode: sshMode } });
+  } catch (e) {
+    sshMode = sshMode === 'write' ? 'read' : 'write'; // rollback
+    updateSshModeButton();
+    toast(e.message);
+  }
+}
+
+/** Charge le statut de la clé SSH de l'utilisateur (modale profil). */
+async function loadSshStatus() {
+  const section = $('ssh-section');
+  if (!section) return;
+  const visible = !!USER && !!CONFIG.ssh_enabled;
+  section.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  try {
+    sshStatus = await api('api/ssh/status');
+  } catch (e) {
+    sshStatus = null;
+  }
+  renderSshStatus();
+}
+
+/** Rend le statut de la clé (empreinte, passphrase) dans le profil. */
+function renderSshStatus() {
+  const statusEl = $('ssh-status');
+  const btnDelete = $('btn-ssh-delete');
+  if (!statusEl) return;
+  if (!sshStatus || !sshStatus.registered) {
+    statusEl.textContent = t('ssh.not_registered');
+    if (btnDelete) btnDelete.classList.add('hidden');
+    return;
+  }
+  const parts = [t('ssh.registered')];
+  if (sshStatus.fingerprint) {
+    parts.push(t('ssh.fingerprint', { fp: sshStatus.fingerprint }));
+  }
+  if (sshStatus.passphrase_required) {
+    parts.push(t('ssh.passphrase_each_use'));
+  }
+  statusEl.textContent = parts.join(' · ');
+  if (btnDelete) btnDelete.classList.remove('hidden');
+}
+
+/** Enregistre (ou remplace) la clé SSH personnelle. */
+async function registerSshKey(ev) {
+  ev.preventDefault();
+  const errorBox = $('ssh-error');
+  errorBox.classList.add('hidden');
+  const keyContent = $('ssh-key-input').value;
+  if (!keyContent.trim()) {
+    errorBox.textContent = t('ssh.key_required');
+    errorBox.classList.remove('hidden');
+    return;
+  }
+  try {
+    const res = await api('api/ssh/register', {
+      method: 'POST',
+      body: {
+        key: keyContent,
+        // Passphrase : sert uniquement à valider la clé (empreinte).
+        // Jamais stockée — redemandée à chaque invocation d'outil SSH.
+        passphrase: $('ssh-passphrase-input').value,
+      },
+    });
+    $('form-ssh').reset();
+    await loadSshStatus();
+    toast(res.message || t('ssh.key_registered'));
+  } catch (e) {
+    errorBox.textContent = e.message;
+    errorBox.classList.remove('hidden');
+  }
+}
+
+/** Supprime la clé SSH personnelle (plus aucune commande SSH possible). */
+async function deleteSshKey() {
+  if (!confirm(t('ssh.delete_confirm'))) return;
+  try {
+    await api('api/ssh/delete', { method: 'POST' });
+    await loadSshStatus();
+    toast(t('ssh.key_deleted'));
+  } catch (e) { toast(e.message); }
+}
+
+// --- Déverrouillage passphrase (pause du chat) ---
+
+/** Ouvre la modale de déverrouillage (événement SSE ssh_passphrase_required). */
+function openSshUnlockModal(p) {
+  $('ssh-unlock-message').textContent = p.message || t('ssh.passphrase_required');
+  $('ssh-unlock-passphrase').value = '';
+  $('ssh-unlock-remember').checked = false; // opt-in : non coché par défaut
+  $('ssh-unlock-error').classList.add('hidden');
+  startUnlockCountdown(Number(p.timeout) || 0);
+  ouvrirModale('ssh-unlock');
+  setTimeout(() => $('ssh-unlock-passphrase').focus(), 50);
+}
+
+/** Décompte visuel de l'attente (délai serveur ssh.passphrase_wait_timeout). */
+function startUnlockCountdown(timeoutSec) {
+  stopUnlockCountdown();
+  const el = $('ssh-unlock-countdown');
+  if (!timeoutSec || timeoutSec <= 0) {
+    el.classList.add('hidden');
+    return;
+  }
+  let remaining = timeoutSec;
+  const refresh = () => {
+    el.textContent = t('ssh.unlock_countdown', { s: String(remaining) });
+    el.classList.remove('hidden');
+  };
+  refresh();
+  sshUnlockTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      stopUnlockCountdown();
+      return;
+    }
+    refresh();
+  }, 1000);
+}
+
+function stopUnlockCountdown() {
+  if (sshUnlockTimer) {
+    clearInterval(sshUnlockTimer);
+    sshUnlockTimer = null;
+  }
+  const el = $('ssh-unlock-countdown');
+  if (el) el.classList.add('hidden');
+}
+
+/** Soumission du déverrouillage : vérifie la passphrase et la transmet
+ *  (chiffrée) à l'appel d'outil en attente. Si « mémoriser » est coché,
+ *  la ligne reste valide 5 minutes ; sinon elle est consommée une fois. */
+async function submitSshUnlock(ev) {
+  ev.preventDefault();
+  const errorBox = $('ssh-unlock-error');
+  errorBox.classList.add('hidden');
+  const pass = $('ssh-unlock-passphrase').value;
+  if (!pass) return;
+  try {
+    await api('api/ssh/unlock', {
+      method: 'POST',
+      body: { passphrase: pass, remember: $('ssh-unlock-remember').checked },
+    });
+    $('ssh-unlock-passphrase').value = '';
+    stopUnlockCountdown();
+    fermerModale('ssh-unlock');
+  } catch (e) {
+    errorBox.textContent = e.message;
+    errorBox.classList.remove('hidden');
+  }
+}
+
 async function ouvrirConversation(id) {
   if (modeEphemere) {
     modeEphemere = false;
@@ -521,6 +715,8 @@ async function ouvrirConversation(id) {
   try {
     const conv = await api('api/conversations/' + id);
     amphoreId = conv.amphore_id || '';
+    sshMode = conv.mode === 'write' ? 'write' : 'read';
+    updateSshModeButton();
     viderChat();
     const sel = $('select-amphore');
     if (sel) sel.value = amphoreId;
@@ -1161,6 +1357,7 @@ async function streamChat(convId, message, reasoning, amphore, fichier, signal, 
     if (convId) fd.append('conversation_id', String(convId));
     if (reasoning) fd.append('reasoning', reasoning);
     if (amphore) fd.append('amphore_id', amphore);
+    fd.append('mode', sshMode);
     fd.append('ephemeral', modeEphemere ? '1' : '0');
     fd.append('debut', String(debutRequete));
     if (idDemande) fd.append('demande_id', idDemande);
@@ -1178,6 +1375,7 @@ async function streamChat(convId, message, reasoning, amphore, fichier, signal, 
       conversation_id: convId ? String(convId) : '',
       reasoning: reasoning || '',
       amphore_id: amphore || '',
+      mode: sshMode,
       ephemeral: modeEphemere,
       debut: String(debutRequete),
       demande_id: idDemande || '',
@@ -1228,6 +1426,10 @@ function onSse(evenement, p) {
   switch (evenement) {
     case 'conversation':
       conversationId = p.id;
+      if (p.mode) {
+        sshMode = p.mode === 'write' ? 'write' : 'read';
+        updateSshModeButton();
+      }
       if (USER) chargerConversations();
       break;
     case 'etape': {
@@ -1243,6 +1445,11 @@ function onSse(evenement, p) {
     case 'outil':
       asst._outilsEnCours = asst._outilsEnCours || [];
       asst._outilsEnCours.push({ nom: p.nom, el: nouveauOutilEl(asst, p.label, p.nom) });
+      break;
+    case 'ssh_passphrase_required':
+      // Le LLM veut utiliser un outil SSH protégé par passphrase :
+      // le serveur attend la saisie (modale). Le flux n'est pas fini.
+      openSshUnlockModal(p);
       break;
     case 'outil_resultat': {
       const liste = asst._outilsEnCours || [];
@@ -1776,6 +1983,12 @@ function lierEvenements() {
   // Dictée vocale
   $('btn-dictation').addEventListener('click', basculerDictee);
 
+  // SSH : bascule de mode du composer + gestion de la clé dans le profil
+  $('btn-ssh-mode').addEventListener('click', toggleSshMode);
+  $('form-ssh').addEventListener('submit', registerSshKey);
+  $('btn-ssh-delete').addEventListener('click', deleteSshKey);
+  $('form-ssh-unlock').addEventListener('submit', submitSshUnlock);
+
   // Modales
   document.querySelectorAll('[data-close]').forEach((b) =>
     b.addEventListener('click', () => fermerModale(b.dataset.close)));
@@ -1938,6 +2151,13 @@ function rendreConfigUnifiee() {
             select.appendChild(optionEl);
           });
           groupe.appendChild(select);
+        } else if (cle === 'motifs_blocage_lecture') {
+          // Liste de motifs PCRE (une par ligne) : textarea dédiée.
+          const area = document.createElement('textarea');
+          area.rows = 5;
+          area.id = 'config-' + sec + '-' + cle;
+          area.value = (Array.isArray(valeur) ? valeur : []).join('\n');
+          groupe.appendChild(area);
         } else if (Array.isArray(valeur)) {
           const select = document.createElement('select');
           select.multiple = true;
@@ -1998,6 +2218,12 @@ $('btn-config-save').addEventListener('click', async () => {
           } else {
             nouvelleConfig[section][cle] = el.value;
           }
+        } else if (el.tagName === 'TEXTAREA') {
+          // Motifs PCRE : une entrée par ligne → tableau.
+          nouvelleConfig[section][cle] = el.value
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l !== '');
         } else if (el.type === 'radio') {
           const checked = document.querySelector('input[name="config-' + section + '-' + cle + '"]:checked');
           nouvelleConfig[section][cle] = checked ? checked.value === 'true' : false;

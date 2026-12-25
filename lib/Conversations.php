@@ -21,17 +21,19 @@ class Conversations
     /**
      * Creates a new conversation and returns its ID.
      * $amphore_id: amphora ID or '' (no system context).
+     * $mode: SSH mode of the conversation ('read' or 'write').
      */
-    public static function create(int $userId, string $title, string $amphoreId = ''): int
+    public static function create(int $userId, string $title, string $amphoreId = '', string $mode = SshTools::MODE_READ): int
     {
         $title = trim($title) !== '' ? trim($title) : Lang::t('conv.new');
+        $mode = SshTools::normalizeMode($mode);
         $now = time();
         $con = Database::pdo();
         $stmt = $con->prepare(
-            "INSERT INTO conversations (user_id, titre, amphore_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO conversations (user_id, titre, amphore_id, mode, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)"
         );
-        $stmt->execute([$userId, $title, $amphoreId, $now, $now]);
+        $stmt->execute([$userId, $title, $amphoreId, $mode, $now, $now]);
         return (int) $con->lastInsertId();
     }
 
@@ -44,7 +46,7 @@ class Conversations
     {
         $con = Database::pdo();
         $stmt = $con->prepare(
-            "SELECT id, titre, amphore_id, created_at, updated_at,
+            "SELECT id, titre, amphore_id, mode, created_at, updated_at,
                     (SELECT COUNT(*) FROM messages WHERE conversation_id = conversations.id) AS nb_messages
              FROM conversations
              WHERE user_id = ?
@@ -55,6 +57,7 @@ class Conversations
             'id' => (int) $row['id'],
             'titre' => $row['titre'],
             'amphore_id' => $row['amphore_id'] ?? '',
+            'mode' => SshTools::normalizeMode((string) ($row['mode'] ?? '')),
             'created_at' => (int) $row['created_at'],
             'updated_at' => (int) $row['updated_at'],
             'nb_messages' => (int) $row['nb_messages'],
@@ -65,13 +68,13 @@ class Conversations
      * Returns a conversation along with its messages (if it belongs to
      * the user), or null.
      *
-     * @return array{id:int, titre:string, amphore_id:string, messages:list<array<string,mixed>>}|null
+     * @return array{id:int, titre:string, amphore_id:string, mode:string, messages:list<array<string,mixed>>}|null
      */
     public static function load(int $conversationId, int $userId): ?array
     {
         $con = Database::pdo();
         $stmt = $con->prepare(
-            "SELECT id, titre, amphore_id, created_at, updated_at
+            "SELECT id, titre, amphore_id, mode, created_at, updated_at
              FROM conversations WHERE id = ? AND user_id = ?"
         );
         $stmt->execute([$conversationId, $userId]);
@@ -102,6 +105,7 @@ class Conversations
             'id' => (int) $conversation['id'],
             'titre' => $conversation['titre'],
             'amphore_id' => $conversation['amphore_id'] ?? '',
+            'mode' => SshTools::normalizeMode((string) ($conversation['mode'] ?? '')),
             'messages' => $messages,
         ];
     }
@@ -218,6 +222,24 @@ class Conversations
         $stmt->execute([$newTitle, time(), $conversationId, $userId]);
         return $stmt->rowCount() > 0
             ? [true, Lang::t('conv.renamed')]
+            : [false, Lang::t('conv.not_found')];
+    }
+
+    /**
+     * Changes the SSH mode of a conversation ('read' or 'write').
+     *
+     * @return array{0:bool, 1:string}
+     */
+    public static function changeMode(int $conversationId, int $userId, string $mode): array
+    {
+        $mode = SshTools::normalizeMode($mode);
+        $con = Database::pdo();
+        $stmt = $con->prepare(
+            "UPDATE conversations SET mode = ?, updated_at = ? WHERE id = ? AND user_id = ?"
+        );
+        $stmt->execute([$mode, time(), $conversationId, $userId]);
+        return $stmt->rowCount() > 0
+            ? [true, Lang::t('conv.mode_updated')]
             : [false, Lang::t('conv.not_found')];
     }
 }

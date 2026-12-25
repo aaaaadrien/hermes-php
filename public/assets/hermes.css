@@ -416,6 +416,11 @@ html, body {
   color: var(--texte-doux);
   flex-shrink: 0;
   cursor: default;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  background: var(--surface-2);
 }
 .llm-dot {
   width: 10px;
@@ -432,16 +437,20 @@ html, body {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
 }
+/* Sélecteur de langue */
 #select-langue {
-  padding: 2px 4px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--bordure);
-  border-radius: 6px;
-  background: var(--surface);
+  border-radius: 8px;
+  background: var(--surface-2);
   color: var(--texte);
   font: inherit;
   line-height: 1.2;
   cursor: pointer;
+  flex-shrink: 0;
 }
+#select-langue:hover { background: var(--bordure); }
 #select-langue:focus {
   outline: 2px solid var(--primaire);
   outline-offset: -1px;
@@ -909,6 +918,55 @@ html, body {
 }
 .form-column input:focus, .form-column textarea:focus { outline: 2px solid var(--primaire); outline-offset: -2px; }
 .form-column input::placeholder, .form-column textarea::placeholder { color: var(--placeholder); }
+
+/* SSH : section clé personnelle (modale profil) + bascule de mode (composer) */
+.ssh-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ssh-section h3 { margin: 0; font-size: 0.95rem; }
+.ssh-status { font-size: 0.85rem; color: var(--texte-doux); min-height: 1.2em; }
+.ssh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ssh-remember-label {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px !important;
+  font-weight: 400 !important;
+}
+.ssh-remember-label input { width: auto; }
+.ssh-countdown { font-size: 0.85rem; color: var(--danger); }
+/* Saisie de passphrase invisible (comme un terminal Linux) : les points
+   du type="password" sont rendus transparents, le curseur reste visible.
+   Le navigateur continue de traiter le champ comme sensible. */
+.ssh-silent-field {
+  color: transparent;
+  caret-color: var(--texte);
+}
+/* Bouton mode SSH (header, près du statut LLM) : paire d'emojis
+   (🔒 + état) insécable, léger inter-caractère pour aérer les deux
+   glyphes, jamais écrasé par le flex du header. Même look/hauteur que
+   le statut LLM et le sélecteur de langue (groupe de puces). */
+#btn-ssh-mode {
+  white-space: nowrap;
+  letter-spacing: 1px;
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+#btn-ssh-mode:hover { background: var(--bordure); color: var(--texte); }
+#btn-ssh-mode.active {
+  opacity: 1;
+  color: var(--primaire);
+  border-color: var(--primaire);
+  background: var(--surface);
+}
 
 /* Thème options */
 .theme-options { display: flex; gap: 12px; margin-top: 4px; }

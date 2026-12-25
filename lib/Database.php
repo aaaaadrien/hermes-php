@@ -5,7 +5,7 @@
  * SQLite (PDO), stored in data/hermes.db, created automatically on first
  * launch:
  *   users, conversations, messages, sessions, amphores_global, amphores_perso,
- *   rate_limits, shares.
+ *   rate_limits, shares, ssh_unlocks.
  */
 
 declare(strict_types=1);
@@ -21,10 +21,11 @@ class Database
      *
      * @param string $sql SQL query with ? placeholders
      * @param array $params Parameters to bind
-     * @param string $mode 'fetch' (returns an array) or 'exec' (returns affected rows)
-     * @return array|int
+     * @param string $mode 'fetch' (returns an array, false when no row)
+     *                     or 'exec' (returns affected rows)
+     * @return array|int|false
      */
-    public static function query(string $sql, array $params = [], string $mode = 'fetch'): array|int
+    public static function query(string $sql, array $params = [], string $mode = 'fetch'): array|int|false
     {
         $stmt = self::pdo()->prepare($sql);
         $stmt->execute($params);
@@ -73,7 +74,10 @@ CREATE TABLE IF NOT EXISTS users (
     is_active     INTEGER NOT NULL DEFAULT 1,
     auth_provider TEXT NOT NULL DEFAULT 'local',
     oidc_sub      TEXT,
-    theme         TEXT NOT NULL DEFAULT 'light'
+    theme         TEXT NOT NULL DEFAULT 'light',
+    ssh_private_key TEXT,
+    ssh_key_fingerprint TEXT,
+    ssh_passphrase_requise INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub) WHERE oidc_sub IS NOT NULL;
 
@@ -82,6 +86,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     titre       TEXT NOT NULL,
     amphore_id  TEXT,
+    mode        TEXT NOT NULL DEFAULT 'read',
     created_at  INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL
 );
@@ -136,6 +141,17 @@ CREATE TABLE IF NOT EXISTS shares (
     revoked_at      INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_active ON shares(conversation_id) WHERE revoked_at IS NULL;
+
+-- SSH key passphrase relay: one-shot by default (consumed on read), or
+-- optionally remembered for a few minutes when the user ticks the
+-- checkbox in the unlock modal. Encrypted (never plaintext); purged on
+-- expiry/key deletion. See SshUnlock.
+CREATE TABLE IF NOT EXISTS ssh_unlocks (
+    user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    passphrase_enc TEXT NOT NULL,
+    expires_at     INTEGER NOT NULL,
+    one_shot       INTEGER NOT NULL DEFAULT 1
+);
 SQL;
 
     /**
@@ -153,6 +169,12 @@ SQL;
             "ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'",
             "ALTER TABLE users ADD COLUMN oidc_sub TEXT",
             "ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light'",
+            "ALTER TABLE users ADD COLUMN ssh_private_key TEXT",
+            "ALTER TABLE users ADD COLUMN ssh_key_fingerprint TEXT",
+            "ALTER TABLE users ADD COLUMN ssh_passphrase_requise INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE conversations ADD COLUMN mode TEXT NOT NULL DEFAULT 'read'",
+            "CREATE TABLE IF NOT EXISTS ssh_unlocks (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, passphrase_enc TEXT NOT NULL, expires_at INTEGER NOT NULL, one_shot INTEGER NOT NULL DEFAULT 1)",
+            "ALTER TABLE ssh_unlocks ADD COLUMN one_shot INTEGER NOT NULL DEFAULT 1",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub) WHERE oidc_sub IS NOT NULL",
         ];
         foreach ($migrations as $sql) {

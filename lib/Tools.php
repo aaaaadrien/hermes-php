@@ -1434,11 +1434,14 @@ class Tools
             'transcribeAudio' => Lang::t('icon.transcribeAudio'),
             'transcribeVideoUrl' => Lang::t('icon.transcribeVideoUrl'),
             'generateImage' => Lang::t('icon.generateImage'),
+            'ssh_exec' => Lang::t('icon.ssh_exec'),
+            'ssh_read_file' => Lang::t('icon.ssh_read_file'),
+            'ssh_write_file' => Lang::t('icon.ssh_write_file'),
         ];
     }
 
     /** List of tools enabled according to the [tools] section of the config. */
-    public static function activeTools(Config $conf): array
+    public static function activeTools(Config $conf, string $mode = SshTools::MODE_READ): array
     {
         $mapping = [
             'enable_meteo' => 'toolWeather',
@@ -1463,6 +1466,13 @@ class Tools
                 }
             }
         }
+        // SSH tools (opt-in: tools.enable_ssh; filtered by mode —
+        // ssh_write_file is removed in read-only mode).
+        if ($conf->getbool('tools', 'enable_ssh', false)) {
+            foreach (SshTools::schemas($conf, $mode) as $schema) {
+                $active[] = $schema;
+            }
+        }
         return $active;
     }
 
@@ -1471,6 +1481,9 @@ class Tools
      *
      * @param array<string,mixed> $args tool arguments
      * @param array{nom?:string, donnees?:string}|null $attachedFile attached audio/video file (web)
+     * @param string $mode conversation mode for SSH tools ('read' or 'write')
+     * @param array{notifier?: callable, tick?: callable} $sshCtx SSH context: SSE
+     *        notifier and progress tick (passphrase wait during a chat turn)
      */
     public static function executeTool(
         string $nom,
@@ -1479,6 +1492,8 @@ class Tools
         ?array $attachedFile = null,
         int $userId = 0,
         string $convId = '',
+        string $mode = SshTools::MODE_READ,
+        array $sshCtx = [],
     ): string {
         switch ($nom) {
             case 'toolWeather':
@@ -1539,6 +1554,13 @@ class Tools
                     (float) ($args['ignoreStartSeconds'] ?? 0) ?: 0,
                     (float) ($args['ignoreEndSeconds'] ?? 0) ?: 0,
                 );
+            case 'ssh_exec':
+            case 'ssh_read_file':
+            case 'ssh_write_file':
+                if ($conf === null) {
+                    $conf = new Config();
+                }
+                return SshTools::execute($conf, $nom, $args, $mode, $userId, $sshCtx);
         }
         return Lang::t('tools.unknown_tool', ['nom' => $nom]);
     }

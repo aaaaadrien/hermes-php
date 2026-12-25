@@ -67,6 +67,46 @@ return array (
   array (
     'system_prompt' => 'Répond en français sauf avis contraire',
   ),
+  'ssh' => 
+  array (
+    'default_user' => 'root',
+    'default_port' => 22,
+    // Délai de connexion (secondes) et délai d'exécution d'une commande.
+    'connect_timeout' => 10,
+    'command_timeout' => 120,
+    // Vérification des clés hôtes : 'accept-new' (ajoute automatiquement
+    // les hôtes inconnus), 'yes' (refuse les hôtes inconnus), 'no' (non sécurisé).
+    'strict_host_key_checking' => 'accept-new',
+    // Métadonnées pour la liste déroulante de l'UI admin
+    'strict_host_key_checking_options' => 
+    array (
+      0 => 'accept-new',
+      1 => 'yes',
+      2 => 'no',
+    ),
+    // Fichier known_hosts (chemin relatif à la racine de l'application ou
+    // absolu). '' = désactivé (pas de vérification d'empreinte hôte).
+    'known_hosts_path' => 'data/ssh/known_hosts',
+    // Durée (secondes) de mémorisation OPTIONNELLE de la passphrase
+    // (case à cocher « mémoriser » dans la modale de saisie, chiffrée
+    // en base). Sans la case cochée : redemandée à chaque invocation.
+    'passphrase_duration' => 300,
+    // Délai (secondes) d'attente de la saisie de la passphrase pendant un
+    // chat (pause du flux + modale). Au-delà : message explicite au LLM.
+    'passphrase_wait_timeout' => 120,
+    // Bloquer le mode lecture/écriture pour TOUS les utilisateurs :
+    // l'outil d'écriture est retiré du catalogue et la bascule de mode
+    // disparaît de l'interface. Utile en production/diagnostic.
+    'block_write' => 'false',
+    // Motifs PCRE SUPPLÉMENTAIRES bloqués en mode lecture seule (une
+    // ligne par motif dans l'UI admin). Ils sont fusionnés avec la liste
+    // intégrée (reprise de maki, volontairement conservatrice) qui ne
+    // peut pas être retirée. Attention : c'est un garde-fou contre les
+    // accidents, pas une sandbox.
+    'motifs_blocage_lecture' => 
+    array (
+    ),
+  ),
   'tools' => 
   array (
     'enable_meteo' => 'true',
@@ -79,6 +119,7 @@ return array (
     'enable_youtube_transcript' => 'true',
     'enable_transcrire_audio' => 'true',
     'enable_generation_image' => 'true',
+    'enable_ssh' => 'false',
   ),
   'amphores' => 
   array (

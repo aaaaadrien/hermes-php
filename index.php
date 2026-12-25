@@ -28,6 +28,10 @@ use Hermes\Upload;
 use Hermes\UploadChunks;
 use Hermes\Tools;
 use Hermes\Config;
+use Hermes\SshGuard;
+use Hermes\SshKeys;
+use Hermes\SshTools;
+use Hermes\SshUnlock;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -371,6 +375,10 @@ function routeConfig(Config $conf, ?array $user): never
         'authentifie' => $user !== null,
         'seuil_upload_chunk' => $conf->getint('web', 'seuil_upload_chunk', 5242880),
         'taille_chunk' => $conf->getint('web', 'taille_chunk', 1048576),
+        // SSH tools (admin opt-in): controls the display of the
+        // mode toggle and the SSH key section of the client-side profile.
+        'ssh_enabled' => $conf->getbool('tools', 'enable_ssh', false),
+        'ssh_block_write' => SshGuard::writeModeBlocked($conf),
     ]);
 }
 
@@ -454,7 +462,12 @@ function routeConversationsCreate(Config $conf, ?array $user, array $in): never
     if ($user === null) {
         json_out(['id' => 0]);
     }
-    $id = Conversations::create($user['id'], Lang::t('conv.new'), (string) ($in['amphore_id'] ?? ''));
+    $id = Conversations::create(
+        $user['id'],
+        Lang::t('conv.new'),
+        (string) ($in['amphore_id'] ?? ''),
+        (string) ($in['mode'] ?? '')
+    );
     json_out(['id' => $id]);
 }
 
@@ -488,6 +501,15 @@ function routeConversationsUpdate(Config $conf, ?array $user, int $id, array $in
             json_err($msg, 400);
         }
         json_out(['ok' => true, 'message' => $msg]);
+    }
+    if (isset($in['mode'])) {
+        // SSH mode toggle ('read' / 'write').
+        $mode = SshTools::normalizeMode((string) $in['mode']);
+        [$ok, $msg] = Conversations::changeMode($id, $user['id'], $mode);
+        if (!$ok) {
+            json_err($msg, 400);
+        }
+        json_out(['ok' => true, 'message' => $msg, 'mode' => $mode]);
     }
     json_out(['ok' => true]);
 }
@@ -564,6 +586,91 @@ function routeShareJson(string $token): never
     }
     header('Cache-Control: no-store');
     json_out($donnees);
+}
+
+// ---------------------------------------------------------------------------
+// API — SSH (personal key of the user)
+// ---------------------------------------------------------------------------
+
+/** SSH status: registered key + fingerprint (passphrase is never cached). */
+function routeSshStatus(Config $conf, array $user): never
+{
+    $status = SshKeys::status((int) $user['id']);
+    json_out([
+        'registered' => $status['registered'],
+        'fingerprint' => $status['fingerprint'],
+        'passphrase_required' => $status['passphrase_required'],
+        'toggle_available' => !SshGuard::writeModeBlocked($conf),
+    ]);
+}
+
+/**
+ * Registers (or replaces) the user's personal SSH key.
+ * Expected body: key (private key, PEM), passphrase (may be ''; used
+ * ONLY to validate the key — never stored, asked again at every
+ * invocation of the SSH tools).
+ */
+function routeSshRegister(Config $conf, array $user, array $in): never
+{
+    $key = (string) ($in['key'] ?? '');
+    $passphrase = (string) ($in['passphrase'] ?? '');
+    if (trim($key) === '') {
+        json_err(Lang::t('ssh.key_required'), 400);
+    }
+    try {
+        $result = SshKeys::register((int) $user['id'], $key, $passphrase);
+    } catch (\RuntimeException $e) {
+        json_err($e->getMessage(), 400);
+    }
+    // Replace key: any passphrase pending delivery is invalidated.
+    SshUnlock::purge((int) $user['id']);
+    json_out([
+        'ok' => true,
+        'message' => Lang::t('ssh.key_registered'),
+        'fingerprint' => $result['fingerprint'],
+        'status' => SshKeys::status((int) $user['id']),
+    ]);
+}
+
+/** Deletes the user's personal SSH key (and any pending passphrase). */
+function routeSshDelete(Config $conf, array $user): never
+{
+    SshKeys::delete((int) $user['id']);
+    SshUnlock::purge((int) $user['id']);
+    json_out(['ok' => true, 'message' => Lang::t('ssh.key_deleted')]);
+}
+
+/**
+ * Passphrase delivery (ssh_passphrase_required modal during a chat):
+ * verifies the passphrase against the registered key, then deposits
+ * it (encrypted) for the waiting tool invocation. If the user ticked
+ * the "remember 5 minutes" checkbox, the line is kept for
+ * ssh.passphrase_duration seconds (reused by the next invocations);
+ * otherwise it is one-shot (consumed by the waiter, asked again next
+ * time).
+ */
+function routeSshUnlock(Config $conf, array $user, array $in): never
+{
+    $passphrase = (string) ($in['passphrase'] ?? '');
+    if ($passphrase === '') {
+        json_err(Lang::t('ssh.passphrase_required'), 400);
+    }
+    try {
+        SshKeys::verifyPassphrase((int) $user['id'], $passphrase);
+    } catch (\RuntimeException $e) {
+        json_err(Lang::t('ssh.key_or_passphrase_invalid'), 403);
+    }
+    $remember = !empty($in['remember']);
+    if ($remember) {
+        // Optional memory: encrypted line, reused while valid.
+        $duration = $conf->getint('ssh', 'passphrase_duration', 300);
+        SshUnlock::store((int) $user['id'], $passphrase, $duration, false);
+    } else {
+        // One-shot: security expiry only, consumed by the waiter.
+        $duration = $conf->getint('ssh', 'passphrase_wait_timeout', 120);
+        SshUnlock::store((int) $user['id'], $passphrase, $duration, true);
+    }
+    json_out(['ok' => true, 'message' => Lang::t('ssh.passphrase_delivered')]);
 }
 
 // ---------------------------------------------------------------------------
@@ -913,6 +1020,7 @@ function readChatRequest(): array
             'conversation_id' => (string) ($_POST['conversation_id'] ?? ''),
             'reasoning' => (string) ($_POST['reasoning'] ?? ''),
             'amphore_id' => (string) ($_POST['amphore_id'] ?? ''),
+            'mode' => (string) ($_POST['mode'] ?? ''),
             'ephemeral' => !empty($_POST['ephemeral']),
             'fichier' => $fichier,
             'fichier_erreur' => $fichierErreur,
@@ -932,6 +1040,7 @@ function readChatRequest(): array
         'conversation_id' => (string) ($d['conversation_id'] ?? ''),
         'reasoning' => (string) ($d['reasoning'] ?? ''),
         'amphore_id' => (string) ($d['amphore_id'] ?? ''),
+        'mode' => (string) ($d['mode'] ?? ''),
         'ephemeral' => !empty($d['ephemeral']),
         'debut' => (string) ($d['debut'] ?? ''),
         'fichier' => null,
@@ -994,8 +1103,10 @@ function routeChat(Config $conf, ?array $user): void
     nettoyerFichiersStop();
 
     $llm = new Llm($conf, fn () => demandeArretee($idDemande));
-    $outils = Tools::activeTools($conf);
-    $nomsOutils = array_map(fn ($o) => (string) ($o['function']['name'] ?? ''), $outils);
+    // SSH mode ('read' or 'write'): requested value for a new
+    // conversation; overridden by the conversation's own mode below
+    // (the conversation row is the source of truth).
+    $mode = SshTools::normalizeMode((string) $req['mode']);
     $icones = Tools::icons();
 
     sseHeaders();
@@ -1019,12 +1130,20 @@ function routeChat(Config $conf, ?array $user): void
                 if ($req['amphore_id'] !== '') {
                     Conversations::changeAmphora($demande, $userId, $req['amphore_id']);
                 }
+                // The conversation mode (toggled in the interface) wins
+                // over the requested value.
+                $mode = $existant['mode'];
                 $convId = $demande;
             } else {
-                $convId = Conversations::create($userId, Lang::t('conv.new'), $req['amphore_id']);
+                $convId = Conversations::create($userId, Lang::t('conv.new'), $req['amphore_id'], $mode);
             }
-            sseSend('conversation', ['id' => $convId]);
+            sseSend('conversation', ['id' => $convId, 'mode' => $mode]);
         }
+
+        // Tool catalog: computed after mode resolution (SSH tools are
+        // filtered by mode — ssh_write_file removed in read-only mode).
+        $outils = Tools::activeTools($conf, $mode);
+        $nomsOutils = array_map(fn ($o) => (string) ($o['function']['name'] ?? ''), $outils);
 
         // 2. Attached file (direct or chunked upload).
         $fileInfo = null;
@@ -1096,7 +1215,6 @@ function routeChat(Config $conf, ?array $user): void
         //    file request -> generateFile (guarantees the file creation
         //    and thus the download link, even for markdown).
         $choiceFichier = detectToolChoiceFichier($message, $nomsOutils);
-        $demandeFichier = $choiceFichier !== null;
         $toolChoice = detectToolChoiceUrl($message, $conf, $nomsOutils) ?? $choiceFichier ?? 'auto';
         try {
             $aiMessage = $llm->completion($llmMessages, $outils, $toolChoice, $userLevel);
@@ -1118,18 +1236,32 @@ function routeChat(Config $conf, ?array $user): void
         }
 
         if (!empty($aiMessage['tool_calls'])) {
-            // --- Tool loop (at most 2 rounds) ---
+            // --- Tool execution setup (the iterative loop is below) ---
             $responseParts = [];
             $fichiersGenere = [];
             $transcriptionDuTour = null; // captured transcript (persisted after the loop)
             $sourceTranscription = '';   // source label (file name or video URL)
-            $executerTourOutils = function (array $aiMessageTour) use (
+            // SSH context: SSE notifier (passphrase modal via the
+            // ssh_passphrase_required event) and tick (heartbeat + stop
+            // check) used while waiting for the passphrase unlock.
+            $sshCtx = [
+                'notifier' => static function (string $evenement, array $donnees): void {
+                    sseSend($evenement, $donnees);
+                },
+                'tick' => static function () use ($idDemande): void {
+                    Heartbeat::tick();
+                    if (demandeArretee($idDemande)) {
+                        throw new RequestAbortedException(Lang::t('chat.stopped'));
+                    }
+                },
+            ];
+            $runToolTurns = function (array $turnAiMessage) use (
                 &$llmMessages, &$responseParts, &$fichiersGenere,
                 &$transcriptionDuTour, &$sourceTranscription,
-                $conf, $activeAudio, $userId, $convId, $icones, $idDemande,
+                $conf, $activeAudio, $userId, $convId, $icones, $idDemande, $mode, $sshCtx,
             ): void {
-                $llmMessages[] = $aiMessageTour;
-                foreach ($aiMessageTour['tool_calls'] as $call) {
+                $llmMessages[] = $turnAiMessage;
+                foreach ($turnAiMessage['tool_calls'] as $call) {
                     // Stop control point (a tool already in progress cannot
                     // be interrupted: the stop takes effect here).
                     if (demandeArretee($idDemande)) {
@@ -1143,7 +1275,9 @@ function routeChat(Config $conf, ?array $user): void
                     sseSend('outil', ['etape' => 'demarrage', 'nom' => $toolName, 'label' => $label, 'args' => $args]);
 
                     try {
-                        $toolResult = Tools::executeTool($toolName, $args, $conf, $activeAudio, $userId, (string) $convId);
+                        $toolResult = Tools::executeTool($toolName, $args, $conf, $activeAudio, $userId, (string) $convId, $mode, $sshCtx);
+                    } catch (RequestAbortedException $e) {
+                        throw $e; // Stop by the user: the outer catch handles persistence.
                     } catch (\Throwable $e) {
                         $toolResult = Lang::t('tool.error', ['nom' => $toolName, 'msg' => $e->getMessage()]);
                     }
@@ -1193,26 +1327,34 @@ function routeChat(Config $conf, ?array $user): void
                 }
             };
 
-            $executerTourOutils($aiMessage);
-
-            // Second round: a file was requested but has not yet been
-            // generated (e.g. the page fetch tool was forced first,
-            // or the generateFile arguments were invalid). We give
-            // the model a chance to call generateFile with the round 1 results.
-            if ($demandeFichier && $fichiersGenere === []) {
+            // --- Tool loop (max 42 rounds: 42 because it's the answer) ---
+            // Execute the tool calls of the current round, feed the
+            // results back to the model, then ask it again for as long
+            // as it keeps requesting tools. Iterative tools (SSH,
+            // fetch→file chains, transcription…) can now chain calls
+            // based on previous results instead of being limited to a
+            // single batch. Safety cap: 42 rounds.
+            $maxToolTurns = 42;
+            $toolTurn = 0;
+            $currentAiMessage = $aiMessage;
+            while (!empty($currentAiMessage['tool_calls'])) {
+                if ($toolTurn >= $maxToolTurns) {
+                    break; // Safety cap reached.
+                }
+                $toolTurn++;
+                $runToolTurns($currentAiMessage);
+                // Stop control point before asking the model again.
                 if (demandeArretee($idDemande)) {
                     throw new RequestAbortedException(Lang::t('chat.stopped'));
                 }
-                sseSend('etape', ['texte' => Lang::t('chat.step_generation_file')]);
                 try {
-                    $aiMessageTour2 = $llm->completion($llmMessages, $outils, 'auto', $userLevel);
+                    $currentAiMessage = $llm->completion($llmMessages, $outils, 'auto', $userLevel);
                 } catch (RequestAbortedException $e) {
-                    throw $e;
+                    throw $e; // User stop: the outer catch handles persistence.
                 } catch (\Throwable) {
-                    $aiMessageTour2 = null;
-                }
-                if (!empty($aiMessageTour2['tool_calls'])) {
-                    $executerTourOutils($aiMessageTour2);
+                    // LLM unreachable: leave the loop, the final synthesis
+                    // will report with the results at hand.
+                    break;
                 }
             }
 
@@ -1579,6 +1721,25 @@ function routeApi(Config $conf, string $methode, string $path): never
         }
         if ($methode === 'PUT' && $sous !== '') {
             routeUsersUpdate($conf, (int) $sous, $in);
+        }
+    }
+
+    // --- SSH (personal key, per-user) ---
+    if ($ressource === 'ssh') {
+        if ($requiredUser === null) {
+            json_err(Lang::t('api.auth_required'), 401);
+        }
+        if ($methode === 'GET' && $sous === 'status') {
+            routeSshStatus($conf, $requiredUser);
+        }
+        if ($methode === 'POST' && $sous === 'register') {
+            routeSshRegister($conf, $requiredUser, $in);
+        }
+        if ($methode === 'POST' && $sous === 'delete') {
+            routeSshDelete($conf, $requiredUser);
+        }
+        if ($methode === 'POST' && $sous === 'unlock') {
+            routeSshUnlock($conf, $requiredUser, $in);
         }
     }
 

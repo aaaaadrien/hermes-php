@@ -36,7 +36,6 @@ window.HERMES_I18N.ru = {
   'header.llm_down': 'Сервер LLM не отвечает',
   'header.llm_up': 'Сервер LLM отвечает',
   'header.status': 'Статус:',
-  'header.status_model': 'Статус ({model}) :',
 
   // --- Чат ---
   'chat.ephemeral_banner': 'Временный режим — эта беседа не сохраняется',
@@ -125,6 +124,33 @@ window.HERMES_I18N.ru = {
   'profile.current_password': 'Текущий пароль',
   'profile.new_password': 'Новый пароль',
   'profile.change_password': 'Сменить пароль',
+
+  // --- SSH (личный ключ + инструменты) ---
+  'ssh.mode_read': 'SSH — только чтение: команды на удалённых серверах',
+  'ssh.mode_write': 'SSH — чтение и запись: команды на удалённых серверах',
+  'ssh.profile_title': 'Личный ключ SSH',
+  'ssh.profile_info': 'Зарегистрируйте закрытый ключ SSH, чтобы ИИ мог подключаться к вашим удалённым серверам. Ключ хранится в базе зашифрованным. Парольная фраза, введённая здесь, нужна ТОЛЬКО для проверки регистрации ключа: она никогда не хранится и будет запрашиваться заново для каждой команды SSH.',
+  'ssh.key_label': 'Закрытый ключ (PEM)',
+  'ssh.key_placeholder': '-----BEGIN OPENSSH PRIVATE KEY-----',
+  'ssh.passphrase_label': 'Парольная фраза (если ключ защищён)',
+  'ssh.passphrase_placeholder': 'Парольная фраза ключа',
+  'ssh.profile_passphrase_label': 'Парольная фраза (только для проверки ключа — никогда не хранится)',
+  'ssh.passphrase_each_use': 'Парольная фраза запрашивается при каждой команде SSH.',
+  'ssh.register_btn': 'Зарегистрировать ключ',
+  'ssh.delete_btn': 'Удалить ключ',
+  'ssh.delete_confirm': 'Удалить личный ключ SSH? ИИ больше не сможет выполнять команды SSH.',
+  'ssh.not_registered': 'Ключ SSH не зарегистрирован.',
+  'ssh.registered': 'Ключ зарегистрирован',
+  'ssh.fingerprint': 'Отпечаток: {fp}',
+  'ssh.key_registered': 'Ключ SSH зарегистрирован.',
+  'ssh.key_deleted': 'Ключ SSH удалён.',
+  'ssh.key_required': 'Требуется закрытый ключ SSH.',
+  'ssh.passphrase_required': 'Требуется парольная фраза.',
+  'ssh.unlock_title': 'Разблокировка SSH',
+  'ssh.unlock_btn': 'Разблокировать',
+  'ssh.unlock_cancel': 'Пропустить',
+  'ssh.unlock_countdown': 'Сервер ждёт парольную фразу — отмена через {s} с.',
+  'ssh.unlock_memoriser': 'Запомнить парольную фразу на 5 минут (зашифрована в базе)',
 
   // --- Модальное окно конфигурации ---
   'config.title': 'Системная конфигурация',

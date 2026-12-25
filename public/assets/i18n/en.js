@@ -36,7 +36,6 @@ window.HERMES_I18N.en = {
   'header.llm_down': 'The LLM server is not responding',
   'header.llm_up': 'The LLM server is responding',
   'header.status': 'Status:',
-  'header.status_model': 'Status ({model}) :',
 
   // --- Chat ---
   'chat.ephemeral_banner': 'Ephemeral mode — this conversation is not saved',
@@ -125,6 +124,33 @@ window.HERMES_I18N.en = {
   'profile.current_password': 'Current password',
   'profile.new_password': 'New password',
   'profile.change_password': 'Change password',
+
+  // --- SSH (personal key + tools) ---
+  'ssh.mode_read': 'SSH read-only — commands on remote servers',
+  'ssh.mode_write': 'SSH read-write — commands on remote servers',
+  'ssh.profile_title': 'Personal SSH key',
+  'ssh.profile_info': 'Register your SSH private key to let the AI connect to your remote servers. The key is encrypted in the database. The passphrase entered here is ONLY used to validate the key registration: it is never stored and will be requested again for every SSH command.',
+  'ssh.key_label': 'Private key (PEM)',
+  'ssh.key_placeholder': '-----BEGIN OPENSSH PRIVATE KEY-----',
+  'ssh.passphrase_label': 'Passphrase (if the key is protected by one)',
+  'ssh.passphrase_placeholder': 'Key passphrase',
+  'ssh.profile_passphrase_label': 'Passphrase (only used to validate the key — never stored)',
+  'ssh.passphrase_each_use': 'Passphrase requested at every SSH command.',
+  'ssh.register_btn': 'Register key',
+  'ssh.delete_btn': 'Delete key',
+  'ssh.delete_confirm': 'Delete your personal SSH key? The AI will no longer be able to run SSH commands.',
+  'ssh.not_registered': 'No SSH key registered.',
+  'ssh.registered': 'Key registered',
+  'ssh.fingerprint': 'Fingerprint: {fp}',
+  'ssh.key_registered': 'SSH key registered.',
+  'ssh.key_deleted': 'SSH key deleted.',
+  'ssh.key_required': 'The SSH private key is required.',
+  'ssh.passphrase_required': 'Passphrase required.',
+  'ssh.unlock_title': 'SSH unlock',
+  'ssh.unlock_btn': 'Unlock',
+  'ssh.unlock_cancel': 'Skip',
+  'ssh.unlock_countdown': 'The server is waiting for the passphrase — giving up in {s} s.',
+  'ssh.unlock_memoriser': 'Remember the passphrase for 5 minutes (encrypted in the database)',
 
   // --- Config modal ---
   'config.title': 'System config',

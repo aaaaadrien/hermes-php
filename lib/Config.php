@@ -61,4 +61,51 @@ class Config
         $v = strtolower(trim($this->get($section, $key, $fallback ? 'true' : 'false')));
         return in_array($v, ['1', 'true', 'yes', 'on'], true);
     }
+
+    /**
+     * List of strings (e.g., ssh.motifs_blocage_lecture). Accepts an
+     * array (rendered as-is; scalars are converted to
+     * strings) or a string with one entry per line.
+     *
+     * @return list<string>
+     */
+    public function getlist(string $section, string $key, array $fallback = []): array
+    {
+        $v = $this->raw[$section][$key] ?? null;
+        if ($v === null) {
+            return $fallback;
+        }
+        if (is_string($v)) {
+            $v = preg_split('/\r\n|\r|\n/', $v) ?: [];
+        }
+        if (!is_array($v)) {
+            return $fallback;
+        }
+        $out = [];
+        foreach ($v as $item) {
+            if (is_scalar($item)) {
+                $item = trim((string) $item);
+                if ($item !== '') {
+                    $out[] = $item;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Resolves a configuration path: relative : root of
+     * the application; absolute : as is. ‘’ returns ‘’."
+     */
+    public function path(string $value): string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return '';
+        }
+        if ($value[0] === '/' || preg_match('#^[A-Za-z]:[\\\\/]#', $value) === 1) {
+            return $value;
+        }
+        return HERMES_ROOT . '/' . $value;
+    }
 }

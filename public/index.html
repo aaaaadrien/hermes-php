@@ -102,6 +102,7 @@
           <span data-i18n="header.status">Statut :</span>
           <span id="llm-dot" class="llm-dot llm-dot-up"></span>
         </span>
+        <button id="btn-ssh-mode" class="btn btn-icon hidden" data-i18n-title="ssh.mode_read" title="SSH Lecture seule — commandes sur les serveurs distants">🔒👁️</button>
         <select id="select-langue" class="lang-select"
           data-i18n-aria="lang.aria" aria-label="Langue" title="Langue">
           <option value="fr">🇫🇷</option>
@@ -177,6 +178,56 @@
           </label>
           <div id="profile-error" class="login-error hidden"></div>
           <button type="submit" class="btn btn-primary" data-i18n="profile.change_password">Changer le mot de passe</button>
+        </form>
+
+        <!-- Clé SSH personnelle (section visible seulement si tools.enable_ssh
+             et utilisateur connecté ; pilotee par hermes.js). -->
+        <div id="ssh-section" class="ssh-section hidden">
+          <h3 data-i18n="ssh.profile_title">Clé SSH personnelle</h3>
+          <p class="modal-info" data-i18n="ssh.profile_info">Enregistrez votre clé privée SSH pour autoriser l'IA à se connecter à vos serveurs distants. La clé est chiffrée en base. La passphrase saisie ici sert uniquement à valider l'enregistrement de la clé : elle n'est jamais stockée et sera redemandée à chaque commande SSH.</p>
+          <div id="ssh-status" class="ssh-status"></div>
+          <form id="form-ssh" class="form-column">
+            <label><span data-i18n="ssh.key_label">Clé privée (PEM)</span>
+              <textarea id="ssh-key-input" rows="5" spellcheck="false" autocomplete="off" data-i18n-ph="ssh.key_placeholder" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+            </label>
+            <label><span data-i18n="ssh.profile_passphrase_label">Passphrase (sert uniquement à valider la clé — jamais stockée)</span>
+              <input type="password" id="ssh-passphrase-input" autocomplete="new-password" data-i18n-ph="ssh.passphrase_placeholder" placeholder="Passphrase de la clé" />
+            </label>
+            <div id="ssh-error" class="login-error hidden"></div>
+            <div class="ssh-actions">
+              <button type="submit" class="btn btn-primary" id="btn-ssh-register" data-i18n="ssh.register_btn">Enregistrer la clé</button>
+              <button type="button" class="btn btn-secondary hidden" id="btn-ssh-delete" data-i18n="ssh.delete_btn">Supprimer la clé</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Déverrouillage SSH pendant un chat (pause du flux : l'attend
+       serveur expire au bout de ssh.passphrase_wait_timeout secondes). -->
+  <div id="modal-ssh-unlock" class="modal hidden" data-modal="ssh-unlock">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 data-i18n="ssh.unlock_title">Déverrouillage SSH</h2>
+        <button class="modal-close" data-close="ssh-unlock">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-ssh-unlock" class="form-column">
+          <p class="modal-info" id="ssh-unlock-message"></p>
+          <p class="ssh-countdown hidden" id="ssh-unlock-countdown"></p>
+          <label><span data-i18n="ssh.passphrase_label">Passphrase (si la clé en est protégée une)</span>
+            <input type="password" id="ssh-unlock-passphrase" class="ssh-silent-field" autocomplete="off" required />
+          </label>
+          <label class="ssh-remember-label">
+            <input type="checkbox" id="ssh-unlock-remember" />
+            <span data-i18n="ssh.unlock_memoriser">Mémoriser la passphrase 5 minutes (chiffrée en base)</span>
+          </label>
+          <div id="ssh-unlock-error" class="login-error hidden"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-close="ssh-unlock" data-i18n="ssh.unlock_cancel">Ignorer</button>
+            <button type="submit" class="btn btn-primary" data-i18n="ssh.unlock_btn">Déverrouiller</button>
+          </div>
         </form>
       </div>
     </div>
