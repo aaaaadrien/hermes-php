@@ -40,10 +40,21 @@ function renderMarkdown(text) {
   const fermerListe = () => { if (enListe) { out.push('</ul>'); enListe = false; } };
   const fermerTable = () => {
     if (enTable && tableBuf.length >= 3) {
-      // Premier ligne = en-tête, deuxième = séparateur, restantes = données
-      const enTete = tableBuf[0].split('|').filter(c => c.trim() !== '').map(c => '<th>' + c.trim() + '</th>').join('');
+      // Découpe sur '|', en retirant uniquement les éléments vides créés
+      // par les pipes de début/fin. Les cellules vides internes sont
+      // CONSERVÉES (sinon les colonnes se décalent).
+      const decouper = (ligne) => {
+        const parties = ligne.split('|');
+        if (parties.length > 0 && parties[0].trim() === '') parties.shift();
+        if (parties.length > 0 && parties[parties.length - 1].trim() === '') parties.pop();
+        return parties;
+      };
+      // Premier ligne = en-tête, deuxième = séparateur, restantes = données.
+      // Le contenu des cellules passe par mdInline() : le markdown en ligne
+      // (gras, italique, code, liens) est rendu comme dans le reste du texte.
+      const enTete = decouper(tableBuf[0]).map(c => '<th>' + mdInline(c.trim()) + '</th>').join('');
       const lignesData = tableBuf.slice(2).map(ligne => {
-        const cellules = ligne.split('|').filter(c => c.trim() !== '').map(c => '<td>' + c.trim() + '</td>');
+        const cellules = decouper(ligne).map(c => '<td>' + mdInline(c.trim()) + '</td>');
         return '<tr>' + cellules.join('') + '</tr>';
       });
       out.push('<table><thead><tr>' + enTete + '</tr></thead><tbody>' + lignesData.join('') + '</tbody></table>');
