@@ -442,6 +442,16 @@ function routeConfigAdminSave(array $in): never
         json_err(Lang::t('config.save_failed'), 500);
     }
 
+    // Prune old backups: keep at most 5. Filenames embed a Ymd_His
+    // timestamp, so lexicographic order = chronological order (newest
+    // first after rsort).
+    $maxBaks = 5;
+    $baks = glob($configPath . '.*.bak') ?: [];
+    rsort($baks);
+    foreach (array_slice($baks, $maxBaks) as $oldConfBak) {
+        @unlink($oldConfBak);
+    }
+
     json_out(['ok' => true, 'message' => Lang::t('config.saved')]);
 }
 

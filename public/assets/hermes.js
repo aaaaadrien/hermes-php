@@ -2210,6 +2210,14 @@ $('btn-config-save').addEventListener('click', async () => {
       if (typeof data !== 'object' || data === null || Array.isArray(data)) continue;
       for (const cle of Object.keys(data)) {
         if (cle.endsWith('_options')) continue;
+        // Gestion Booleens
+        const radio = document.querySelector(
+          'input[type="radio"][name="config-' + section + '-' + cle + '"]:checked'
+        );
+        if (radio) {
+          nouvelleConfig[section][cle] = radio.value === 'true';
+          continue;
+        }
         const el = $('config-' + section + '-' + cle);
         if (!el) continue;
         if (el.tagName === 'SELECT') {
@@ -2224,9 +2232,6 @@ $('btn-config-save').addEventListener('click', async () => {
             .split('\n')
             .map((l) => l.trim())
             .filter((l) => l !== '');
-        } else if (el.type === 'radio') {
-          const checked = document.querySelector('input[name="config-' + section + '-' + cle + '"]:checked');
-          nouvelleConfig[section][cle] = checked ? checked.value === 'true' : false;
         } else {
           const val = el.value;
           // Champ nombre vide : on sauvegarde '' (défauts gérés côté PHP
