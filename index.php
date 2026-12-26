@@ -350,6 +350,7 @@ function routeConfig(Config $conf, ?array $user): never
     // full list as fallback when the server reports none.
     $reasoningLevels = Llm::supportedLevels($conf);
     json_out([
+        'version' => HERMES_VERSION,
         'page_title' => $conf->get('web', 'page_title', 'Hermes'),
         'page_icon' => $conf->get('web', 'page_icon', '📜'),
         'header' => $conf->get('web', 'header', 'Hermes'),

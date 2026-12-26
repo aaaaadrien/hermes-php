@@ -209,6 +209,9 @@ function appliquerConfig() {
   $('header-logo').textContent = icone;
   document.title = CONFIG.page_title || 'Hermes';
 
+  // Badge de version 
+  $('badge-version').textContent = CONFIG.version ? 'v' + CONFIG.version : '';
+
   // Onglet "créer un compte"
   if (CONFIG.register_enabled) {
     $('login-tabs').querySelector('[data-tab="register"]').classList.remove('hidden');
