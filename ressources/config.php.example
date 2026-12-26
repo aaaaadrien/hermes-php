@@ -1,8 +1,8 @@
 <?php
 /**
- * Configuration Hermes — exemple
+ * Hermes configuration — example
  * ===============================
- * Copiez ce fichier vers data/config.php et ajustez les valeurs.
+ * Copy this file to data/config.php and adjust the values.
  */
 
 return array (
@@ -14,8 +14,8 @@ return array (
     'max_tokens' => '65536',
     'temperature' => '0.7',
     'raisonnement' => '',
-    // Métadonnées pour la liste déroulante de l'UI admin (non lues par le moteur).
-    // '' = désactivé ; 'user' = niveau choisi par l'utilisateur dans l'UI.
+    // Metadata for the admin UI dropdown (not read by the engine).
+    // '' = disabled; 'user' = level chosen by the user in the UI.
     'raisonnement_options' => 
     array (
       0 => '',
@@ -71,38 +71,38 @@ return array (
   array (
     'default_user' => 'root',
     'default_port' => 22,
-    // Délai de connexion (secondes) et délai d'exécution d'une commande.
+    // Connection timeout (seconds) and command execution timeout.
     'connect_timeout' => 10,
     'command_timeout' => 120,
-    // Vérification des clés hôtes : 'accept-new' (ajoute automatiquement
-    // les hôtes inconnus), 'yes' (refuse les hôtes inconnus), 'no' (non sécurisé).
+    // Host key checking: 'accept-new' (automatically adds unknown
+    // hosts), 'yes' (refuses unknown hosts), 'no' (insecure).
     'strict_host_key_checking' => 'accept-new',
-    // Métadonnées pour la liste déroulante de l'UI admin
+    // Metadata for the admin UI dropdown
     'strict_host_key_checking_options' => 
     array (
       0 => 'accept-new',
       1 => 'yes',
       2 => 'no',
     ),
-    // Fichier known_hosts (chemin relatif à la racine de l'application ou
-    // absolu). '' = désactivé (pas de vérification d'empreinte hôte).
+    // known_hosts file (path relative to the application root or
+    // absolute). '' = disabled (no host fingerprint verification).
     'known_hosts_path' => 'data/ssh/known_hosts',
-    // Durée (secondes) de mémorisation OPTIONNELLE de la passphrase
-    // (case à cocher « mémoriser » dans la modale de saisie, chiffrée
-    // en base). Sans la case cochée : redemandée à chaque invocation.
+    // OPTIONAL remember-me duration (seconds) for the passphrase (the
+    // "remember" checkbox in the entry modal stores it encrypted in the
+    // database). Without the checkbox: asked again on every invocation.
     'passphrase_duration' => 300,
-    // Délai (secondes) d'attente de la saisie de la passphrase pendant un
-    // chat (pause du flux + modale). Au-delà : message explicite au LLM.
+    // Timeout (seconds) waiting for the passphrase entry during a chat
+    // (stream paused + modal). Beyond it: explicit message to the LLM.
     'passphrase_wait_timeout' => 120,
-    // Bloquer le mode lecture/écriture pour TOUS les utilisateurs :
-    // l'outil d'écriture est retiré du catalogue et la bascule de mode
-    // disparaît de l'interface. Utile en production/diagnostic.
+    // Block read/write mode for ALL users: the write tool is removed
+    // from the catalog and the mode toggle disappears from the UI.
+    // Useful in production/diagnostic setups.
     'block_write' => 'false',
-    // Motifs PCRE SUPPLÉMENTAIRES bloqués en mode lecture seule (une
-    // ligne par motif dans l'UI admin). Ils sont fusionnés avec la liste
-    // intégrée (reprise de maki, volontairement conservatrice) qui ne
-    // peut pas être retirée. Attention : c'est un garde-fou contre les
-    // accidents, pas une sandbox.
+    // ADDITIONAL PCRE patterns blocked in read-only mode (one pattern
+    // per line in the admin UI). They are merged with the built-in list
+    // (borrowed from maki, deliberately conservative) which cannot be
+    // removed. Warning: this is a safety net against accidents, not a
+    // sandbox.
     'motifs_blocage_lecture' => 
     array (
     ),
@@ -156,10 +156,13 @@ return array (
     'page_icon' => '📜',
     'header' => 'Hermes chatbot by Linuxtricks.fr',
     'limite_contexte_fichier' => '128000',
+    // Attached images (vision) re-injected into the context on later
+    // turns; 0 = never re-inject.
+    'images_max_contexte' => '10',
     'seuil_upload_chunk' => '5242880',
     'taille_chunk' => '1048576',
     'base_path' => '',
-    // Cookie de session : '' = auto (HTTPS détecté), 'true' = forcé, 'false' = jamais.
+    // Session cookie: '' = auto (HTTPS detected), 'true' = forced, 'false' = never.
     'secure_cookie' => '',
   ),
   'rate_limit' => 

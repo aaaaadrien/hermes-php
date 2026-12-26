@@ -32,6 +32,7 @@ const NUMERIC_CONFIG = {
   'llm.temperature': { step: 0.1, min: 0, max: 2 },
   'image.steps': { step: 1, min: 1 },
   'web.limite_contexte_fichier': { step: 1, min: 1 },
+  'web.images_max_contexte': { step: 1, min: 0 },
   'web.seuil_upload_chunk': { step: 1, min: 1 },
   'web.taille_chunk': { step: 1, min: 1 },
 };

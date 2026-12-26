@@ -70,7 +70,7 @@ class Conversations
      *
      * @return array{id:int, titre:string, amphore_id:string, mode:string, messages:list<array<string,mixed>>}|null
      */
-    public static function load(int $conversationId, int $userId): ?array
+    public static function load(int $conversationId, int $userId, bool $avecBlobs = false): ?array
     {
         $con = Database::pdo();
         $stmt = $con->prepare(
@@ -82,15 +82,17 @@ class Conversations
         if ($conversation === false) {
             return null;
         }
-        $stmt = $con->prepare(
-            "SELECT id, role, content, created_at, pieces_jointes, audio_b64, meta
-             FROM messages WHERE conversation_id = ? ORDER BY id ASC"
-        );
+        // Blob columns (file_b64) are opt-in: only the LLM context rebuild
+        // needs them; the client-facing payload must never carry binaries.
+        $selectMessages = 'SELECT id, role, content, created_at, pieces_jointes, audio_b64, meta'
+            . ($avecBlobs ? ', file_b64' : '')
+            . ' FROM messages WHERE conversation_id = ? ORDER BY id ASC';
+        $stmt = $con->prepare($selectMessages);
         $stmt->execute([$conversationId]);
-        $messages = array_map(function ($row) {
+        $messages = array_map(function ($row) use ($avecBlobs) {
             $pj = json_decode((string) $row['pieces_jointes'], true);
             $meta = json_decode((string) $row['meta'], true);
-            return [
+            $message = [
                 'id' => (int) $row['id'],
                 'role' => $row['role'],
                 'content' => $row['content'],
@@ -99,6 +101,10 @@ class Conversations
                 'audio_b64' => $row['audio_b64'] !== null ? (string) $row['audio_b64'] : null,
                 'meta' => is_array($meta) ? $meta : [],
             ];
+            if ($avecBlobs && array_key_exists('file_b64', $row)) {
+                $message['file_b64'] = $row['file_b64'] !== null ? (string) $row['file_b64'] : null;
+            }
+            return $message;
         }, $stmt->fetchAll());
 
         return [
@@ -115,7 +121,7 @@ class Conversations
      * updates its date. If this is the first message, the title becomes the
      * beginning of the message (truncated to 40 characters).
      *
-     * @param list<array{nom:string, type:string, taille:int}> $pieces_jointes
+     * @param list<array{nom:string, type:string, taille:int, mime?:string}> $pieces_jointes
      */
     public static function addMessage(int $conversationId, int $userId, string $role, string $content, array $attachments = [], string $audioB64 = '', string $metadata = ''): int
     {
@@ -178,6 +184,22 @@ class Conversations
         }
         $upd = $con->prepare("UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?");
         $upd->execute([json_encode($meta, JSON_UNESCAPED_UNICODE), $messageId, $conversationId]);
+    }
+
+    /**
+     * Stores an uploaded file as base64 in the message's dedicated
+     * `file_b64` column so it can be re-injected into the LLM context on
+     * the following turns (vision follow-ups on uploaded images). Mirrors
+     * attachTranscription(), which stores the audio/video transcript.
+     */
+    public static function attachFile(int $conversationId, int $messageId, string $b64): void
+    {
+        if ($b64 === '') {
+            return;
+        }
+        $con = Database::pdo();
+        $stmt = $con->prepare("UPDATE messages SET file_b64 = ? WHERE id = ? AND conversation_id = ?");
+        $stmt->execute([$b64, $messageId, $conversationId]);
     }
 
     /**

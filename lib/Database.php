@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at      INTEGER NOT NULL,
     pieces_jointes  TEXT,
     audio_b64       TEXT,
+    file_b64        TEXT,
     meta            TEXT
 );
 
@@ -163,6 +164,7 @@ SQL;
         $migrations = [
             "ALTER TABLE messages ADD COLUMN pieces_jointes TEXT",
             "ALTER TABLE messages ADD COLUMN audio_b64 TEXT",
+            "ALTER TABLE messages ADD COLUMN file_b64 TEXT",
             "ALTER TABLE messages ADD COLUMN meta TEXT",
             "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1",

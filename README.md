@@ -534,5 +534,6 @@ Verify with `ls -Z data/` (the context must be `httpd_sys_rw_content_t`). If den
 | `web` | `page_icon` | `📜` | Site icon (emoji) |
 | `web` | `header` | `Hermes chatbot by Linuxtricks.fr` | Interface header |
 | `web` | `limite_contexte_fichier` | `65536` | Max characters of an attached file injected into the context |
+| `web` | `images_max_contexte` | `10` | Max uploaded images re-injected into the context on later turns (`0` = never) |
 | `cli` | — | — | Legacy section (no CLI in the current release) |
 

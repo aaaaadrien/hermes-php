@@ -1086,6 +1086,30 @@ function transcriptionInContext(string $transcription, string $source, string $q
 }
 
 /**
+ * MIME type of an image piece for re-injection: prefers the MIME stored
+ * in pieces_jointes, falls back to the file extension (rows saved before
+ * the MIME was recorded), and finally to JPEG (most common vision input).
+ *
+ * @param list<array<string, mixed>> $pieces
+ */
+function mimeImageDepuisPieces(array $pieces): string
+{
+    foreach ($pieces as $piece) {
+        $mime = (string) ($piece['mime'] ?? '');
+        if (str_starts_with($mime, 'image/')) {
+            return $mime;
+        }
+    }
+    $ext = strtolower(pathinfo((string) ($pieces[0]['nom'] ?? ''), PATHINFO_EXTENSION));
+    return match ($ext) {
+        'png' => 'image/png',
+        'gif' => 'image/gif',
+        'webp' => 'image/webp',
+        default => 'image/jpeg',
+    };
+}
+
+/**
  * Conversation loop: LLM calls + tool execution, SSE streaming.
  * Events emitted: conversation, etape, outil, outil_resultat, delta,
  * pieces_jointes, erreur, fin.
@@ -1106,7 +1130,7 @@ function routeChat(Config $conf, ?array $user): void
     $userId = $user['id'] ?? 0;
     $userLevel = $req['reasoning'] !== '' ? $req['reasoning'] : null;
     $requestStart = !empty($req['debut']) ? (int) $req['debut'] : 0;
-    $userMsgId = 0; // id of the user message being saved (transcription persistence)
+    $userMsgId = 0; // id of the user message being saved (transcription & image persistence)
 
     // Request identifier: capability of the stop button (POST /api/stop
     // creates data/stop/<id>.lock, checked at each control point below).
@@ -1167,6 +1191,7 @@ function routeChat(Config $conf, ?array $user): void
                 'nom' => $fileInfo['nom'],
                 'type' => $fileInfo['type'],
                 'taille' => strlen($req['fichier']['contenu']),
+                'mime' => $fileInfo['mime'],
             ]];
             if ($fileInfo['type'] === 'audio') {
                 $activeAudio = $fileInfo;
@@ -1183,6 +1208,7 @@ function routeChat(Config $conf, ?array $user): void
                 'nom' => $assembly['nom'],
                 'type' => $fileInfo['type'],
                 'taille' => $assembly['taille'] ?? filesize($assembly['chemin']),
+                'mime' => $fileInfo['mime'],
             ]];
             if ($fileInfo['type'] === 'audio') {
                 $activeAudio = $fileInfo;
@@ -1196,13 +1222,27 @@ function routeChat(Config $conf, ?array $user): void
             : ['role' => 'user', 'content' => $message];
 
         // 3. History + system prompt (BEFORE adding the current message).
-        $conv = $persistent ? Conversations::load($convId, $userId) : null;
+        //    Blobs (file_b64) are loaded here for LLM re-injection only;
+        //    client-facing routes use Conversations::load() without them.
+        $conv = $persistent ? Conversations::load($convId, $userId, true) : null;
         $amphoreId = (string) ($conv['amphore_id'] ?? ($req['amphore_id'] !== '' ? $req['amphore_id'] : ''));
         $systemPrompt = Amphores::systemPrompt($amphoreId, $userId);
         $systemPrompt = $systemPrompt ?? defaultSystemPrompt($conf);
 
         $llmMessages = [['role' => 'system', 'content' => $systemPrompt]];
         if ($conv !== null) {
+            // Image re-injection window: only the N most recent uploaded
+            // images (messages.file_b64) are re-sent as multimodal content,
+            // bounding the vision-token cost on long conversations
+            // (web.images_max_contexte; 0 = never re-inject).
+            $maxImages = $conf->getint('web', 'images_max_contexte', 10);
+            $nbImages = 0;
+            foreach ($conv['messages'] as $m) {
+                if ($m['role'] === 'user' && !empty($m['file_b64'])) {
+                    $nbImages++;
+                }
+            }
+            $indexImage = 0;
             foreach ($conv['messages'] as $m) {
                 $content = (string) $m['content'];
                 // Re-inject a previously transcribed audio/video so the LLM
@@ -1210,6 +1250,19 @@ function routeChat(Config $conf, ?array $user): void
                 $transcription = (string) ($m['meta']['transcription'] ?? '');
                 if ($m['role'] === 'user' && $transcription !== '') {
                     $content = transcriptionInContext($transcription, (string) ($m['meta']['source'] ?? ''), $content);
+                }
+                // Re-inject a previously uploaded image (stored as base64),
+                // in the same multimodal format as the upload turn itself —
+                // most recent images only (see window above).
+                $fileB64 = (string) ($m['file_b64'] ?? '');
+                if ($m['role'] === 'user' && $fileB64 !== '') {
+                    if ($indexImage >= $nbImages - $maxImages) {
+                        $content = [
+                            ['type' => 'image_url', 'image_url' => ['url' => 'data:' . mimeImageDepuisPieces((array) $m['pieces_jointes']) . ';base64,' . $fileB64]],
+                            ['type' => 'text', 'text' => $content],
+                        ];
+                    }
+                    $indexImage++;
                 }
                 $llmMessages[] = ['role' => (string) $m['role'], 'content' => $content];
             }
@@ -1219,6 +1272,11 @@ function routeChat(Config $conf, ?array $user): void
         // 4. Save the user message.
         if ($persistent) {
             $userMsgId = Conversations::addMessage($convId, $userId, 'user', $message, $attachments);
+            // Persist an uploaded image (base64) so vision follow-ups on
+            // later turns can re-inject it (window: web.images_max_contexte).
+            if ($fileInfo !== null && $fileInfo['type'] === 'image' && !empty($fileInfo['b64'])) {
+                Conversations::attachFile($convId, $userMsgId, (string) $fileInfo['b64']);
+            }
         }
 
         // 5. First call (non-streaming, with tools) to detect tool_calls.
