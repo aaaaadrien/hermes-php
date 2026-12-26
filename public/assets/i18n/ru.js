@@ -207,4 +207,7 @@ window.HERMES_I18N.ru = {
 
   // --- Выбор языка ---
   'lang.aria': 'Язык',
+
+  // --- Бейдж ---
+  'badge.powered_by': 'Работает на hermes-php',
 };

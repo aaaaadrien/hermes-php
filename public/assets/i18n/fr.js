@@ -207,4 +207,7 @@ window.HERMES_I18N.fr = {
 
   // --- Sélecteur de langue ---
   'lang.aria': 'Langue',
+
+  // --- Badge ---
+  'badge.powered_by': 'Propulsé par hermes-php',
 };

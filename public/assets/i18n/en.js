@@ -207,4 +207,7 @@ window.HERMES_I18N.en = {
 
   // --- Language selector ---
   'lang.aria': 'Language',
+
+  // --- Badge ---
+  'badge.powered_by': 'Powered by hermes-php',
 };

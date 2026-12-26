@@ -1222,3 +1222,26 @@ html, body {
   .header h1 { font-size: 1rem; }
   #btn-mobile-menu { display: flex; }
 }
+
+/* Badge discret : lien vers le dépôt du projet (bas à droite). Masqué sur
+   les petits écrans pour ne pas chevaucher le composer. */
+.badge-repo {
+  position: fixed;
+  right: 10px;
+  bottom: 6px;
+  z-index: 50;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  text-decoration: none;
+  opacity: 0.35;
+  user-select: none;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.badge-repo:hover {
+  opacity: 1;
+  color: var(--primaire);
+}
+@media (max-width: 720px) {
+  .badge-repo { display: none; }
+}
