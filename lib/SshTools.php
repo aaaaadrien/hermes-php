@@ -185,7 +185,9 @@ class SshTools
                     }
                     return self::formatExec(
                         $conf, $host, $cmd, $user, $port, $keyPath,
-                        $passphraseRequired ? self::passphrase($userId, $conf, $ctx) : null
+                        // Unprotected key: '' (no askpass), NOT null — null
+                        // means "passphrase wait timed out" downstream.
+                        $passphraseRequired ? self::passphrase($userId, $conf, $ctx) : ''
                     );
 
                 case 'ssh_read_file':
@@ -197,7 +199,9 @@ class SshTools
                     $end = isset($args['end_line']) ? max($start, (int) $args['end_line']) : ($start + self::READ_DEFAULT_LINES - 1);
                     return self::readFile(
                         $conf, $host, $path, $start, $end, $user, $port, $keyPath,
-                        $passphraseRequired ? self::passphrase($userId, $conf, $ctx) : null
+                        // Unprotected key: '' (no askpass), NOT null — null
+                        // means "passphrase wait timed out" downstream.
+                        $passphraseRequired ? self::passphrase($userId, $conf, $ctx) : ''
                     );
 
                 case 'ssh_write_file':
@@ -215,7 +219,9 @@ class SshTools
                     $append = !empty($args['append']);
                     return self::writeFile(
                         $conf, $host, $path, $content, $append, $user, $port, $keyPath,
-                        $passphraseRequired ? self::passphrase($userId, $conf, $ctx) : null
+                        // Unprotected key: '' (no askpass), NOT null — null
+                        // means "passphrase wait timed out" downstream.
+                        $passphraseRequired ? self::passphrase($userId, $conf, $ctx) : ''
                     );
 
                 default:
