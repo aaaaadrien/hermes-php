@@ -94,6 +94,11 @@ return array (
     // Timeout (seconds) waiting for the passphrase entry during a chat
     // (stream paused + modal). Beyond it: explicit message to the LLM.
     'passphrase_wait_timeout' => 120,
+    // SSH password authentication (remote username + password typed in
+    // the unlock modal, second tab): allowed by default. When 'false',
+    // the modal tab is hidden and there is no password re-ask after the
+    // server rejects the key ("Permission denied").
+    'password_allowed' => 'true',
     // Block read/write mode for ALL users: the write tool is removed
     // from the catalog and the mode toggle disappears from the UI.
     // Useful in production/diagnostic setups.

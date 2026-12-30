@@ -2,37 +2,36 @@
 /**
  * SshKeys
  * ===============================
- * Clés SSH personnelles des utilisateurs.
+ * Users' personal SSH keys.
  *
- * Chaque utilisateur peut enregistrer SA clé SSH privée : c'est la
- * SEULE clé utilisée pour toutes les commandes SSH émises par cet
- * utilisateur. Sans clé enregistrée, aucune commande SSH n'est
- * possible.
+ * Each user can register THEIR SSH private key: it is the ONLY
+ * key used for all SSH commands issued by that user. Without a
+ * registered key, no SSH command is possible.
  *
- * Stockage : table users (ssh_private_key, ssh_key_fingerprint,
- * ssh_passphrase_requise). La clé est stockée CHIFFRÉE en base
- * (Crypto, AES-256-GCM ; master key dans un fichier séparé 0600). Le
- * fichier de base lui-même est réservé (0600).
+ * Storage: users table (ssh_private_key, ssh_key_fingerprint,
+ * ssh_passphrase_requise). The key is stored ENCRYPTED in the
+ * database (Crypto, AES-256-GCM; master key in a separate 0600
+ * file). The database file itself is restricted (0600).
  *
- * La passphrase n'est jamais stockée à l'enregistrement : elle est
- * redemandée à chaque invocation d'outil SSH protégée (SshUnlock),
- * sauf si l'utilisateur a coché « mémoriser 5 minutes » dans la modale
- * de saisie (ligne chiffrée, réutilisée tant qu'elle est valide). Le
- * booléen ssh_passphrase_requise indique seulement que la clé a été
- * enregistrée avec une passphrase (donc probablement protégée).
+ * The passphrase is never stored at registration time: it is
+ * re-asked on every invocation of a protected SSH tool (SshUnlock),
+ * unless the user checked "remember for 5 minutes" in the input
+ * modal (encrypted row, reused while it is valid). The
+ * ssh_passphrase_requise boolean only indicates that the key was
+ * registered with a passphrase (therefore probably protected).
  *
- * Règles de sécurité :
- *  - l'API ne renvoie JAMAIS le contenu de la clé ni la passphrase
- *    (uniquement un booléen + l'empreinte publique) ;
- *  - la clé est validée à l'enregistrement via ssh-keygen : `-y`
- *    dérive la clé publique (ce qui vérifie aussi la passphrase) et
- *    `-lf` calcule l'empreinte ;
- *  - la passphrase n'est jamais passée en ligne de commande : elle
- *    est fournie à ssh/ssh-keygen via un script « askpass » temporaire
- *    (0700, SSH_ASKPASS_REQUIRE=force) ;
- *  - la clé est matérialisée dans un fichier temporaire (0600)
- *    uniquement pour la durée d'un run SSH, supprimé immédiatement
- *    ensuite (try/finally).
+ * Security rules:
+ *  - the API NEVER returns the key content nor the passphrase
+ *    (only a boolean + the public fingerprint);
+ *  - the key is validated at registration via ssh-keygen: `-y`
+ *    derives the public key (which also verifies the passphrase) and
+ *    `-lf` computes the fingerprint;
+ *  - the passphrase is never passed on the command line: it is
+ *    provided to ssh/ssh-keygen through a temporary "askpass"
+ *    script (0700, SSH_ASKPASS_REQUIRE=force);
+ *  - the key is materialized in a temporary file (0600)
+ *    only for the duration of one SSH run, deleted immediately
+ *    afterwards (try/finally).
  */
 
 declare(strict_types=1);
@@ -41,10 +40,10 @@ namespace Hermes;
 
 class SshKeys
 {
-    // --- API publique ---------------------------------------------------------
+    // --- Public API ---------------------------------------------------------
 
     /**
-     * Statut de la clé de l'utilisateur — seule forme renvoyée par l'API.
+     * Status of the user's key — the only form returned by the API.
      *
      * @return array{registered: bool, fingerprint: string, passphrase_required: bool}
      */
@@ -58,10 +57,10 @@ class SshKeys
             return ['registered' => false, 'fingerprint' => '', 'passphrase_required' => false];
         }
         return [
-            // L'enregistrement est jugé sur la PRÉSENCE de la clé, pas
-            // sur l'empreinte : des lignes anciennes peuvent avoir une
-            // clé sans empreinte — le bouton « Supprimer la clé » doit
-            // rester accessible dans ce cas.
+            // Registration is judged on the PRESENCE of the key, not
+            // on the fingerprint: old rows may have a key without a
+            // fingerprint — the "Delete key" button must stay
+            // accessible in that case.
             'registered' => trim((string) ($row['ssh_private_key'] ?? '')) !== '',
             'fingerprint' => (string) ($row['ssh_key_fingerprint'] ?? ''),
             'passphrase_required' => (int) ($row['ssh_passphrase_requise'] ?? 0) === 1,
@@ -69,12 +68,12 @@ class SshKeys
     }
 
     /**
-     * Enregistre (ou remplace) la clé de l'utilisateur, après
-     * validation. La passphrase (si fournie) ne sert QU'à valider la
-     * clé : elle n'est pas stockée ici (l'appelant remplit le cache
-     * SshUnlock s'il le souhaite).
+     * Registers (or replaces) the user's key, after
+     * validation. The passphrase (if provided) is used ONLY to
+     * validate the key: it is not stored here (the caller fills
+     * the SshUnlock cache if it wishes).
      *
-     * @throws \RuntimeException si la clé ou la passphrase est invalide
+     * @throws \RuntimeException if the key or the passphrase is invalid
      * @return array{fingerprint: string}
      */
     public static function register(int $userId, string $privateKey, string $passphrase): array
@@ -98,12 +97,12 @@ class SshKeys
     }
 
     /**
-     * Vérifie une passphrase sur la clé déjà enregistrée (la clé est
-     * matérialisée dans un fichier temporaire, ssh-keygen -y via
+     * Verifies a passphrase on the already registered key (the key is
+     * materialized in a temporary file, ssh-keygen -y via
      * askpass).
      *
-     * @throws \RuntimeException si aucune clé n'est enregistrée, ou si
-     *         la passphrase ne correspond pas
+     * @throws \RuntimeException if no key is registered, or if
+     *         the passphrase does not match
      */
     public static function verifyPassphrase(int $userId, string $passphrase): void
     {
@@ -115,7 +114,7 @@ class SshKeys
         @unlink($tmp);
     }
 
-    /** Supprime la clé de l'utilisateur (plus aucune commande SSH possible). */
+    /** Deletes the user's key (no SSH command possible anymore). */
     public static function delete(int $userId): void
     {
         Database::query(
@@ -126,13 +125,13 @@ class SshKeys
     }
 
     /**
-     * Credentials SSH pour un run : matérialise la clé dans un fichier
-     * temporaire 0600. Renvoie [chemin, empreinte, passphraseRequired],
-     * ou null si l'utilisateur n'a pas de clé enregistrée.
+     * SSH credentials for a run: materializes the key in a
+     * temporary 0600 file. Returns [path, fingerprint,
+     * passphraseRequired], or null if the user has no registered key.
      *
-     * L'appelant DOIT supprimer le fichier après usage (@unlink dans un
-     * finally). La passphrase elle-même n'est PAS renvoyée : la
-     * récupérer dans SshUnlock (ou l'attendre — voir SshTools).
+     * The caller MUST delete the file after use (@unlink in a
+     * finally). The passphrase itself is NOT returned: fetch it
+     * from SshUnlock (or wait for it — see SshTools).
      *
      * @return array{0: string, 1: string, 2: bool}|null
      */
@@ -161,9 +160,9 @@ class SshKeys
         ];
     }
 
-    // --- Interne -----------------------------------------------------------
+    // --- Internal -----------------------------------------------------------
 
-    /** Clé privée déchiffrée de l'utilisateur ('' si aucune). */
+    /** User's decrypted private key ('' if none). */
     private static function storedKey(int $userId): string
     {
         $row = Database::query(
@@ -178,11 +177,11 @@ class SshKeys
     }
 
     /**
-     * Valide une clé via ssh-keygen : écriture dans un fichier
-     * temporaire, dérivation de la clé publique (vérifie aussi la
-     * passphrase) et calcul de l'empreinte. Renvoie [fichier
-     * temporaire, empreinte] ; l'appelant doit supprimer le fichier
-     * temporaire.
+     * Validates a key via ssh-keygen: writes to a temporary
+     * file, derives the public key (which also verifies the
+     * passphrase) and computes the fingerprint. Returns [temporary
+     * file, fingerprint]; the caller must delete the temporary
+     * file.
      *
      * @return array{0: string, 1: string}
      */
@@ -203,10 +202,10 @@ class SshKeys
 
         $askpass = null;
         try {
-            // Dérivation de la clé publique : échoue si la clé est
-            // invalide ou si la passphrase est fausse (une clé non
-            // protégée ignore la passphrase). La passphrase passe par
-            // askpass, jamais en ligne de commande.
+            // Public key derivation: fails if the key is
+            // invalid or if the passphrase is wrong (an unprotected
+            // key ignores the passphrase). The passphrase goes
+            // through askpass, never on the command line.
             $env = [];
             if ($passphrase !== '') {
                 $askpass = Ssh::writeAskpass($passphrase);
@@ -221,20 +220,20 @@ class SshKeys
                 );
             }
 
-            // Empreinte : calculée depuis un fichier .pub temporaire
-            // dérivé de l'étape précédente. ssh-keygen -lf sait PAS
-            // charger une clé privée RSA PEM chiffrée seule (la partie
-            // publique n'y est pas embarquée et -l ne saisit pas la
-            // passphrase) : la clé publique dérivée fonctionne pour
-            // tous les formats, chiffrés ou non.
+            // Fingerprint: computed from a temporary .pub file
+            // derived from the previous step. ssh-keygen -lf CANNOT
+            // load a PEM-encrypted RSA private key alone (the public
+            // part is not embedded and -l does not prompt for the
+            // passphrase): the derived public key works for
+            // all formats, encrypted or not.
             $pub = $tmp . '.pub';
             file_put_contents($pub, rtrim($output) . "\n");
             try {
                 [, $fpOutput] = self::run(['ssh-keygen', '-lf', $pub]);
                 $fingerprint = self::extractFingerprint($fpOutput);
                 if ($fingerprint === '') {
-                    // Secours -E sha256 : de très vieilles versions
-                    // d'OpenSSH défautaient à MD5 (format xx:xx:…).
+                    // -E sha256 fallback: very old
+                    // OpenSSH versions defaulted to MD5 (xx:xx:… format).
                     [, $fpOutput] = self::run(['ssh-keygen', '-E', 'sha256', '-lf', $pub]);
                     $fingerprint = self::extractFingerprint($fpOutput);
                 }
@@ -256,8 +255,8 @@ class SshKeys
     }
 
     /**
-     * Extrait une empreinte d'une sortie `ssh-keygen -lf` (SHA256:… ou
-     * ancien format MD5 xx:xx:…), ou '' si aucune n'est trouvée.
+     * Extracts a fingerprint from `ssh-keygen -lf` output (SHA256:… or
+     * old MD5 format xx:xx:…), or '' if none is found.
      */
     private static function extractFingerprint(string $output): string
     {
@@ -271,11 +270,11 @@ class SshKeys
     }
 
     /**
-     * Exécute une commande en capturant stdout/stderr (sorties courtes :
-     * ssh-keygen ne produit que quelques lignes).
+     * Runs a command capturing stdout/stderr (short outputs:
+     * ssh-keygen only produces a few lines).
      *
      * @param list<string> $cmd
-     * @param array<string,string> $env environnement complet (vide = hérité)
+     * @param array<string,string> $env full environment (empty = inherited)
      * @return array{0: int, 1: string, 2: string} [code, stdout, stderr]
      */
     private static function run(array $cmd, array $env = []): array
@@ -293,7 +292,7 @@ class SshKeys
         return [$code, $output, $errOutput];
     }
 
-    /** Répertoire des fichiers temporaires (data/ssh, 0700). */
+    /** Directory for temporary files (data/ssh, 0700). */
     private static function tempDir(): string
     {
         $dir = HERMES_DATA_DIR . '/ssh';
@@ -303,7 +302,7 @@ class SshKeys
         return $dir;
     }
 
-    /** Suppression occasionnelle des fichiers temporaires orphelins (> 1 h). */
+    /** Occasional cleanup of orphaned temporary files (> 1 h). */
     private static function cleanOrphans(): void
     {
         if (random_int(1, 50) !== 1) {

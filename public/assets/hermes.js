@@ -56,6 +56,11 @@ let theme = 'light';            // thème actuel
 let sshMode = 'read';           // mode SSH de la conversation courante ('read' / 'write')
 let sshStatus = null;           // statut de la clé SSH de l'utilisateur (modale profil)
 let sshUnlockTimer = null;      // décompte de la modale d'attente de passphrase
+// Endpoint distant de la modale en attente (hôte + port de l'événement
+// SSE ssh_password_required) : renvoyé au dépôt pour que la mémoire
+// optionnelle ne soit réutilisée que pour CET endpoint.
+let sshUnlockHost = '';
+let sshUnlockPort = 0;
 
 // ============================ Utilitaires ============================
 const $ = (id) => document.getElementById(id);
@@ -442,7 +447,8 @@ async function faireLogout() {
 }
 
 function basculerOngletLogin(onglet) {
-  const onglets = document.querySelectorAll('.login-tab');
+  // Scope à #login-tabs : la modale SSH a ses propres .login-tab.
+  const onglets = document.querySelectorAll('#login-tabs .login-tab');
   onglets.forEach((o) => o.classList.toggle('active', o.dataset.tab === onglet));
   $('form-login').classList.toggle('hidden', onglet !== 'login');
   $('form-register').classList.toggle('hidden', onglet !== 'register');
@@ -530,6 +536,10 @@ function mettreAJourIndicateurEphemere() {
 // redemandée à chaque invocation via l'événement SSE ssh_passphrase_required
 // (modale unlock) ; la case « mémoriser 5 minutes » de la modale la stocke
 // chiffrée en base pour la durée ssh.passphrase_duration.
+// Alternatif : authentification par mot de passe distant (config
+// ssh.password_allowed) — second onglet de la même modale
+// (événement SSE ssh_password_required), demandé aussi automatiquement
+// quand le serveur refuse la clé (« Permission denied »).
 
 /** Affiche/masque la bascule de mode selon la config et l'authentification. */
 function updateSshVisibility() {
@@ -640,17 +650,60 @@ async function deleteSshKey() {
   } catch (e) { toast(e.message); }
 }
 
-// --- Déverrouillage passphrase (pause du chat) ---
+// --- Déverrouillage SSH (pause du chat) : passphrase OU mot de passe ---
 
-/** Ouvre la modale de déverrouillage (événement SSE ssh_passphrase_required). */
-function openSshUnlockModal(p) {
+/** Bascule d'onglet de la modale SSH : « passphrase de la clé » ↔
+ *  « utilisateur + mot de passe ». Le « required » des champs suit
+ *  l'onglet actif (un input requis masqué bloquerait la soumission).
+ *  Le label « mémoriser » suit aussi le flux (passphrase vs mot de
+ *  passe) : data-i18n mis à jour pour survivre aux changements de
+ *  langue à chaud (traduireStatic relit data-i18n). */
+function basculerOngletSshUnlock(onglet) {
+  const onglets = document.querySelectorAll('#ssh-unlock-tabs .login-tab');
+  onglets.forEach((o) => o.classList.toggle('active', o.dataset.tab === onglet));
+  $('ssh-tab-passphrase').classList.toggle('hidden', onglet !== 'passphrase');
+  $('ssh-tab-password').classList.toggle('hidden', onglet !== 'password');
+  $('ssh-unlock-passphrase').required = onglet !== 'password';
+  $('ssh-unlock-username').required = onglet === 'password';
+  $('ssh-unlock-password').required = onglet === 'password';
+  const span = $('ssh-unlock-memoriser-label');
+  const cle = onglet === 'password' ? 'ssh.password_memoriser' : 'ssh.unlock_memoriser';
+  span.setAttribute('data-i18n', cle);
+  span.textContent = t(cle);
+}
+
+/** Ouvre la modale de déverrouillage (événements SSE
+ *  ssh_passphrase_required / ssh_password_required). `onglet`
+ *  pré-sélectionne l'onglet ('passphrase' par défaut) ; pour le mot de
+ *  passe, `p.username` pré-remplit le nom d'utilisateur distant. */
+function openSshUnlockModal(p, onglet) {
   $('ssh-unlock-message').textContent = p.message || t('ssh.passphrase_required');
   $('ssh-unlock-passphrase').value = '';
+  $('ssh-unlock-username').value = p.username || '';
+  $('ssh-unlock-password').value = '';
   $('ssh-unlock-remember').checked = false; // opt-in : non coché par défaut
   $('ssh-unlock-error').classList.add('hidden');
+  // Endpoint de l'appel en attente : le dépôt mot de passe le renvoie au
+  // serveur pour lier la mémoire optionnelle à cet endpoint uniquement.
+  sshUnlockHost = p.host || '';
+  sshUnlockPort = Number(p.port) || 0;
+  // Onglet mot de passe disponible seulement si la config l'autorise
+  // (sinon le serveur ne l'a déjà jamais demandé).
+  const btnPassword = document.querySelector('#ssh-unlock-tabs .login-tab[data-tab="password"]');
+  if (btnPassword) btnPassword.classList.toggle('hidden', !CONFIG.ssh_password_allowed);
+  if (onglet === 'password' && !CONFIG.ssh_password_allowed) onglet = 'passphrase';
+  basculerOngletSshUnlock(onglet === 'password' ? 'password' : 'passphrase');
   startUnlockCountdown(Number(p.timeout) || 0);
   ouvrirModale('ssh-unlock');
-  setTimeout(() => $('ssh-unlock-passphrase').focus(), 50);
+  setTimeout(() => {
+    if (onglet === 'password') {
+      // Nom d'utilisateur pré-rempli : focus sur le mot de passe ;
+      // sinon : focus sur le nom d'utilisateur.
+      ($('ssh-unlock-username').value ? $('ssh-unlock-password') : $('ssh-unlock-username')).focus();
+    } else {
+      $('ssh-unlock-passphrase').focus();
+    }
+  }, 50);
 }
 
 /** Décompte visuel de l'attente (délai serveur ssh.passphrase_wait_timeout). */
@@ -686,21 +739,48 @@ function stopUnlockCountdown() {
   if (el) el.classList.add('hidden');
 }
 
-/** Soumission du déverrouillage : vérifie la passphrase et la transmet
- *  (chiffrée) à l'appel d'outil en attente. Si « mémoriser » est coché,
- *  la ligne reste valide 5 minutes ; sinon elle est consommée une fois. */
+/** Soumission du déverrouillage : transmet le credential de l'onglet
+ *  actif (chiffré) à l'appel d'outil en attente — passphrase de la clé
+ *  (vérifiée côté serveur) ou utilisateur + mot de passe distants
+ *  (impossible à pré-valider : seul le serveur distant les juge).
+ *  Si « mémoriser » est coché, la ligne reste valide 5 minutes ; sinon
+ *  elle est consommée une fois. */
 async function submitSshUnlock(ev) {
   ev.preventDefault();
   const errorBox = $('ssh-unlock-error');
   errorBox.classList.add('hidden');
-  const pass = $('ssh-unlock-passphrase').value;
-  if (!pass) return;
+  const actif = document.querySelector('#ssh-unlock-tabs .login-tab.active');
+  const onglet = actif ? actif.dataset.tab : 'passphrase';
+  const memoriser = $('ssh-unlock-remember').checked;
   try {
-    await api('api/ssh/unlock', {
-      method: 'POST',
-      body: { passphrase: pass, remember: $('ssh-unlock-remember').checked },
-    });
-    $('ssh-unlock-passphrase').value = '';
+    if (onglet === 'password') {
+      const username = $('ssh-unlock-username').value.trim();
+      const password = $('ssh-unlock-password').value;
+      if (!username || !password) {
+        errorBox.textContent = t('ssh.password_required');
+        errorBox.classList.remove('hidden');
+        return;
+      }
+      await api('api/ssh/unlock', {
+        method: 'POST',
+        // host/port : endpoint de l'appel en attente — la mémoire
+        // optionnelle ne sera réutilisée que pour celui-ci.
+        body: { kind: 'password', username: username, password: password, remember: memoriser, host: sshUnlockHost, port: sshUnlockPort },
+      });
+      $('ssh-unlock-password').value = '';
+    } else {
+      const pass = $('ssh-unlock-passphrase').value;
+      if (!pass) {
+        errorBox.textContent = t('ssh.passphrase_required');
+        errorBox.classList.remove('hidden');
+        return;
+      }
+      await api('api/ssh/unlock', {
+        method: 'POST',
+        body: { kind: 'passphrase', passphrase: pass, remember: memoriser },
+      });
+      $('ssh-unlock-passphrase').value = '';
+    }
     stopUnlockCountdown();
     fermerModale('ssh-unlock');
   } catch (e) {
@@ -1455,6 +1535,13 @@ function onSse(evenement, p) {
       // le serveur attend la saisie (modale). Le flux n'est pas fini.
       openSshUnlockModal(p);
       break;
+    case 'ssh_password_required':
+      // Le LLM veut du SSH par mot de passe (aucune clé, ou clé refusée
+      // par le serveur « Permission denied ») : le serveur attend le nom
+      // d'utilisateur + mot de passe distants (onglet « mot de passe » de
+      // la même modale). Le flux n'est pas fini.
+      openSshUnlockModal(p, 'password');
+      break;
     case 'outil_resultat': {
       const liste = asst._outilsEnCours || [];
       const i = liste.findIndex((o) => o.nom === p.nom && !o.fait);
@@ -1897,7 +1984,7 @@ function lierEvenements() {
   // Login
   $('form-login').addEventListener('submit', faireLogin);
   $('form-register').addEventListener('submit', faireRegister);
-  document.querySelectorAll('.login-tab').forEach((o) =>
+  document.querySelectorAll('#login-tabs .login-tab').forEach((o) =>
     o.addEventListener('click', () => basculerOngletLogin(o.dataset.tab)));
   $('btn-login-oidc').addEventListener('click', () => { location.href = 'api/oidc/start'; });
 
@@ -1992,6 +2079,8 @@ function lierEvenements() {
   $('form-ssh').addEventListener('submit', registerSshKey);
   $('btn-ssh-delete').addEventListener('click', deleteSshKey);
   $('form-ssh-unlock').addEventListener('submit', submitSshUnlock);
+  document.querySelectorAll('#ssh-unlock-tabs .login-tab').forEach((o) =>
+    o.addEventListener('click', () => basculerOngletSshUnlock(o.dataset.tab)));
 
   // Modales
   document.querySelectorAll('[data-close]').forEach((b) =>

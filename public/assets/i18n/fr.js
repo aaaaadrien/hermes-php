@@ -151,6 +151,12 @@ window.HERMES_I18N.fr = {
   'ssh.unlock_cancel': 'Ignorer',
   'ssh.unlock_countdown': 'Le serveur attend la passphrase — abandon dans {s} s.',
   'ssh.unlock_memoriser': 'Mémoriser la passphrase 5 minutes (chiffrée en base)',
+  'ssh.tab_key': 'Passphrase de la clé',
+  'ssh.tab_password': 'Utilisateur + mot de passe',
+  'ssh.username_label': "Nom d'utilisateur distant",
+  'ssh.password_label': 'Mot de passe distant',
+  'ssh.password_memoriser': 'Mémoriser le mot de passe 5 minutes (chiffré en base)',
+  'ssh.password_required': 'Mot de passe requis.',
 
   // --- Modale config ---
   'config.title': 'Config système',

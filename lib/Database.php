@@ -5,7 +5,7 @@
  * SQLite (PDO), stored in data/hermes.db, created automatically on first
  * launch:
  *   users, conversations, messages, sessions, amphores_global, amphores_perso,
- *   rate_limits, shares, ssh_unlocks.
+ *   rate_limits, shares, ssh_unlocks, ssh_passwords.
  */
 
 declare(strict_types=1);
@@ -151,7 +151,23 @@ CREATE TABLE IF NOT EXISTS ssh_unlocks (
     user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     passphrase_enc TEXT NOT NULL,
     expires_at     INTEGER NOT NULL,
-    one_shot       INTEGER NOT NULL DEFAULT 1
+    one_shot       INTEGER NOT NULL DEFAULT 1,
+    deposited_at   INTEGER NOT NULL DEFAULT 0
+);
+
+-- SSH password authentication relay (remote username + password):
+-- same one-shot / optional-memory semantics as ssh_unlocks, encrypted
+-- (never plaintext); purged on expiry, key deletion and user deletion.
+-- See SshPassword.
+CREATE TABLE IF NOT EXISTS ssh_passwords (
+    user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    username      TEXT NOT NULL,
+    password_enc  TEXT NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    one_shot      INTEGER NOT NULL DEFAULT 1,
+    deposited_at  INTEGER NOT NULL DEFAULT 0,
+    host          TEXT NOT NULL DEFAULT '',
+    port          INTEGER NOT NULL DEFAULT 0
 );
 SQL;
 
@@ -175,8 +191,13 @@ SQL;
             "ALTER TABLE users ADD COLUMN ssh_key_fingerprint TEXT",
             "ALTER TABLE users ADD COLUMN ssh_passphrase_requise INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE conversations ADD COLUMN mode TEXT NOT NULL DEFAULT 'read'",
-            "CREATE TABLE IF NOT EXISTS ssh_unlocks (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, passphrase_enc TEXT NOT NULL, expires_at INTEGER NOT NULL, one_shot INTEGER NOT NULL DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS ssh_unlocks (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, passphrase_enc TEXT NOT NULL, expires_at INTEGER NOT NULL, one_shot INTEGER NOT NULL DEFAULT 1, deposited_at INTEGER NOT NULL DEFAULT 0)",
             "ALTER TABLE ssh_unlocks ADD COLUMN one_shot INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE ssh_unlocks ADD COLUMN deposited_at INTEGER NOT NULL DEFAULT 0",
+            "CREATE TABLE IF NOT EXISTS ssh_passwords (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, username TEXT NOT NULL, password_enc TEXT NOT NULL, expires_at INTEGER NOT NULL, one_shot INTEGER NOT NULL DEFAULT 1, deposited_at INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 0)",
+            "ALTER TABLE ssh_passwords ADD COLUMN deposited_at INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ssh_passwords ADD COLUMN host TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE ssh_passwords ADD COLUMN port INTEGER NOT NULL DEFAULT 0",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub) WHERE oidc_sub IS NOT NULL",
         ];
         foreach ($migrations as $sql) {

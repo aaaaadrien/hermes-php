@@ -28,8 +28,10 @@ use Hermes\Upload;
 use Hermes\UploadChunks;
 use Hermes\Tools;
 use Hermes\Config;
+use Hermes\Ssh;
 use Hermes\SshGuard;
 use Hermes\SshKeys;
+use Hermes\SshPassword;
 use Hermes\SshTools;
 use Hermes\SshUnlock;
 
@@ -380,6 +382,9 @@ function routeConfig(Config $conf, ?array $user): never
         // mode toggle and the SSH key section of the client-side profile.
         'ssh_enabled' => $conf->getbool('tools', 'enable_ssh', false),
         'ssh_block_write' => SshGuard::writeModeBlocked($conf),
+        // SSH password authentication (admin opt-out): controls the
+        // "username + password" tab of the unlock modal.
+        'ssh_password_allowed' => $conf->getbool('ssh', 'password_allowed', true),
     ]);
 }
 
@@ -633,8 +638,10 @@ function routeSshRegister(Config $conf, array $user, array $in): never
     } catch (\RuntimeException $e) {
         json_err($e->getMessage(), 400);
     }
-    // Replace key: any passphrase pending delivery is invalidated.
+    // Replace key: any pending credential delivery (passphrase or
+    // password) is invalidated.
     SshUnlock::purge((int) $user['id']);
+    SshPassword::purge((int) $user['id']);
     json_out([
         'ok' => true,
         'message' => Lang::t('ssh.key_registered'),
@@ -643,43 +650,88 @@ function routeSshRegister(Config $conf, array $user, array $in): never
     ]);
 }
 
-/** Deletes the user's personal SSH key (and any pending passphrase). */
+/** Deletes the user's personal SSH key (and any pending credential). */
 function routeSshDelete(Config $conf, array $user): never
 {
     SshKeys::delete((int) $user['id']);
     SshUnlock::purge((int) $user['id']);
+    SshPassword::purge((int) $user['id']);
     json_out(['ok' => true, 'message' => Lang::t('ssh.key_deleted')]);
 }
 
 /**
- * Passphrase delivery (ssh_passphrase_required modal during a chat):
- * verifies the passphrase against the registered key, then deposits
- * it (encrypted) for the waiting tool invocation. If the user ticked
- * the "remember 5 minutes" checkbox, the line is kept for
- * ssh.passphrase_duration seconds (reused by the next invocations);
- * otherwise it is one-shot (consumed by the waiter, asked again next
- * time).
+ * Credential delivery during a chat (unlock modal, ssh_passphrase_required
+ * / ssh_password_required events):
+ *  - kind=passphrase (default): verifies the passphrase against the
+ *    registered key, then deposits it (encrypted) for the waiting tool
+ *    invocation. If the user ticked the "remember 5 minutes" checkbox,
+ *    the line is kept for ssh.passphrase_duration seconds (reused by the
+ *    next invocations); otherwise it is one-shot (consumed by the waiter,
+ *    asked again next time).
+ *  - kind=password: remote username + password (ssh.password_allowed).
+ *    The password CANNOT be pre-validated here (only the remote host can
+ *    check it): the username is validated locally (format), the password
+ *    is deposited as-is (encrypted), bound to the endpoint (host + port
+ *    echoed by the client) so an optional memory is reused for that
+ *    endpoint only; a wrong password makes the tool re-ask, bounded.
  */
 function routeSshUnlock(Config $conf, array $user, array $in): never
 {
+    $kind = (string) ($in['kind'] ?? 'passphrase');
+    $userId = (int) $user['id'];
+    $remember = !empty($in['remember']);
+
+    if ($kind === 'password') {
+        if (!$conf->getbool('ssh', 'password_allowed', true)) {
+            json_err(Lang::t('ssh.password_disabled'), 403);
+        }
+        $username = trim((string) ($in['username'] ?? ''));
+        if (!Ssh::isValidUser($username)) {
+            json_err(Lang::t('ssh.invalid_user', ['user' => $username]), 400);
+        }
+        $password = (string) ($in['password'] ?? '');
+        if ($password === '') {
+            json_err(Lang::t('ssh.password_required'), 400);
+        }
+        // Deposited as-is (encrypted): only the remote host can validate
+        // the password, a wrong one surfaces as "Permission denied".
+        // The endpoint (host + port, echoed by the client from the
+        // ssh_password_required event) binds the deposit: a remembered
+        // line is only ever reused for the SAME endpoint, never sent to
+        // another host. Unknown/invalid endpoint → stored as ''/0 (the
+        // line still answers the wait it was deposited for, but no
+        // automatic reuse).
+        $host = trim((string) ($in['host'] ?? ''));
+        $port = isset($in['port']) ? (int) $in['port'] : 0;
+        if ($host === '' || strlen($host) > 253 || $port < 0 || $port > 65535) {
+            $host = '';
+            $port = 0;
+        }
+        $duration = $remember
+            ? $conf->getint('ssh', 'passphrase_duration', 300)
+            : $conf->getint('ssh', 'passphrase_wait_timeout', 120);
+        SshPassword::store($userId, $username, $password, $duration, !$remember, $host, $port);
+        json_out(['ok' => true, 'message' => Lang::t('ssh.password_delivered')]);
+    }
+
+    // kind=passphrase (default; any other value falls through here).
     $passphrase = (string) ($in['passphrase'] ?? '');
     if ($passphrase === '') {
         json_err(Lang::t('ssh.passphrase_required'), 400);
     }
     try {
-        SshKeys::verifyPassphrase((int) $user['id'], $passphrase);
+        SshKeys::verifyPassphrase($userId, $passphrase);
     } catch (\RuntimeException $e) {
         json_err(Lang::t('ssh.key_or_passphrase_invalid'), 403);
     }
-    $remember = !empty($in['remember']);
     if ($remember) {
         // Optional memory: encrypted line, reused while valid.
         $duration = $conf->getint('ssh', 'passphrase_duration', 300);
-        SshUnlock::store((int) $user['id'], $passphrase, $duration, false);
+        SshUnlock::store($userId, $passphrase, $duration, false);
     } else {
         // One-shot: security expiry only, consumed by the waiter.
         $duration = $conf->getint('ssh', 'passphrase_wait_timeout', 120);
-        SshUnlock::store((int) $user['id'], $passphrase, $duration, true);
+        SshUnlock::store($userId, $passphrase, $duration, true);
     }
     json_out(['ok' => true, 'message' => Lang::t('ssh.passphrase_delivered')]);
 }
@@ -1310,9 +1362,10 @@ function routeChat(Config $conf, ?array $user): void
             $fichiersGenere = [];
             $transcriptionDuTour = null; // captured transcript (persisted after the loop)
             $sourceTranscription = '';   // source label (file name or video URL)
-            // SSH context: SSE notifier (passphrase modal via the
-            // ssh_passphrase_required event) and tick (heartbeat + stop
-            // check) used while waiting for the passphrase unlock.
+            // SSH context: SSE notifier (unlock modal via the
+            // ssh_passphrase_required / ssh_password_required events)
+            // and tick (heartbeat + stop check) used while waiting for
+            // a credential (passphrase or password).
             $sshCtx = [
                 'notifier' => static function (string $evenement, array $donnees): void {
                     sseSend($evenement, $donnees);

@@ -2,28 +2,33 @@
 /**
  * SshUnlock
  * ===============================
- * Transmission de la passphrase de la clé SSH, avec mémorisation
- * OPTIONNELLE.
+ * Transmission of the SSH key passphrase, with OPTIONAL
+ * memorization.
  *
- * Deux modes (colonne one_shot) :
- *  - one_shot = 1 (défaut) : la passphrase est déposée chiffrée
- *    (Crypto, AES-256-GCM) pour l'appel d'outil en attente et
- *    CONSOMMÉE dès sa lecture — elle ne survit jamais à l'appel qui
- *    la demande (redemandée à chaque invocation) ;
- *  - one_shot = 0 : l'utilisateur a coché « mémoriser 5 minutes »
- *    dans la modale : la ligne reste valide ssh.passphrase_duration
- *    secondes (300 par défaut), les appels suivants l'utilisent
- *    sans redemander la passphrase.
+ * Two modes (one_shot column):
+ *  - one_shot = 1 (default): the passphrase is deposited encrypted
+ *    (Crypto, AES-256-GCM) for the waiting tool call and
+ *    CONSUMED on read — it never survives the call that asked for
+ *    it (re-asked on every invocation);
+ *  - one_shot = 0: the user checked "remember for 5 minutes"
+ *    in the modal: the line stays valid for ssh.passphrase_duration
+ *    seconds (300 by default) and the next calls reuse it
+ *    without re-asking the passphrase.
  *
- * Pendant un chat, un appel d'outil SSH bloqué attend ici (wait()) :
- * le client web est notifié par un événement SSE, ouvre une modale,
- * et POST /api/ssh/unlock dépose la passphrase depuis un autre
- * worker ; la boucle d'attente récupère la valeur par polling.
+ * Every deposit is timestamped (deposited_at): while the modal
+ * waits, readDepositedSince() picks up a submission made in answer
+ * to the CURRENT call — even a remembered one (explicit tab
+ * choice) — while a credential remembered by an earlier call never
+ * diverts a flow that is not asking for it.
  *
- * La passphrase n'est JAMAIS stockée en clair : aucune copie en clair
- * ne touche le disque. Les lignes sont purgées à expiration, à la
- * suppression de la clé et à la suppression de l'utilisateur
- * (cascade).
+ * During a chat, the blocked SSH tool call waits here (polled by
+ * SshTools), while the frontend receives the SSE
+ * ssh_passphrase_required event and a second worker delivers the
+ * passphrase through POST /api/ssh/unlock.
+ *
+ * The passphrase is NEVER stored in plaintext: no plaintext copy
+ * ever touches the disk. Lines are purged on expiry, on key
+ * deletion and on user deletion (cascade).
  */
 
 declare(strict_types=1);
@@ -33,35 +38,40 @@ namespace Hermes;
 class SshUnlock
 {
     /**
-     * Dépose la passphrase chiffrée d'un utilisateur.
+     * Deposits the user's encrypted passphrase.
      *
-     * @param int  $durationSec Durée de validité (secondes)
-     * @param bool $oneShot  true : consommation immédiate à la lecture
-     *                       (jamais réutilisée) ; false : mémorisation
-     *                       optionnelle de l'utilisateur (5 min)
-     * @return int Horodatage d'expiration (unix)
+     * @param int  $userId      user identifier
+     * @param int  $durationSec validity duration (seconds)
+     * @param bool $oneShot     true: consumed immediately on read
+     *                          (never reused); false: optional
+     *                          memory of the user (5 min)
+     * @return int expiration timestamp (unix)
      */
     public static function store(int $userId, string $passphrase, int $durationSec, bool $oneShot = true): int
     {
         $durationSec = max(30, $durationSec);
         $expiresAt = time() + $durationSec;
+        // Microseconds: allows distinguishing a deposit made during
+        // the current wait from a memory of an earlier call even
+        // within the same second (see readDepositedSince()).
         Database::query(
-            "INSERT INTO ssh_unlocks (user_id, passphrase_enc, expires_at, one_shot)
-             VALUES (?, ?, ?, ?)
+            "INSERT INTO ssh_unlocks (user_id, passphrase_enc, expires_at, one_shot, deposited_at)
+             VALUES (?, ?, ?, ?, ?)
              ON CONFLICT(user_id) DO UPDATE SET
                 passphrase_enc = excluded.passphrase_enc,
                 expires_at = excluded.expires_at,
-                one_shot = excluded.one_shot",
-            [$userId, Crypto::encrypt($passphrase), $expiresAt, $oneShot ? 1 : 0],
+                one_shot = excluded.one_shot,
+                deposited_at = excluded.deposited_at",
+            [$userId, Crypto::encrypt($passphrase), $expiresAt, $oneShot ? 1 : 0, (int) (microtime(true) * 1000000)],
             'exec'
         );
         return $expiresAt;
     }
 
     /**
-     * Renvoie la passphrase déchiffrée, ou null si absente/expirée.
-     * Une ligne one_shot est CONSOMMÉE (supprimée) dès sa lecture ;
-     * une ligne mémorisée reste valide jusqu'à expiration.
+     * Returns the decrypted passphrase, or null if absent/expired.
+     * A one_shot line is CONSUMED (deleted) on read; a remembered
+     * line stays valid until expiration.
      */
     public static function read(int $userId): ?string
     {
@@ -74,7 +84,7 @@ class SshUnlock
             return null;
         }
         if ((int) $row['one_shot'] === 1) {
-            // Consommation immédiate : la passphrase ne reste jamais en base.
+            // Immediate consumption: the passphrase never stays in the database.
             self::purge($userId);
         }
         if ((int) $row['expires_at'] <= time()) {
@@ -84,40 +94,80 @@ class SshUnlock
         try {
             return Crypto::decrypt((string) $row['passphrase_enc']);
         } catch (\Throwable) {
-            // Indéchiffrable (master key changée/perdue) : on jette la ligne.
+            // Undecryptable (master key changed/lost): drop the line.
             self::purge($userId);
             return null;
         }
     }
 
     /**
-     * Attend (en polling) que la passphrase soit déposée.
-     * Utilisé pendant un tour d'outils : le flux chat reste ouvert,
-     * le client a reçu un événement SSE et affiche la modale.
-     *
-     * @return string|null La passphrase, ou null si timeout/abandon
+     * One-shot-only variant (cross-read from the password flow):
+     * returns the passphrase only if a ONE-SHOT line was deposited
+     * (an explicit submission — e.g. the user switched back to the
+     * key tab in the modal). A remembered line belongs to the key
+     * flow and is NEVER returned here: a credential memorized by an
+     * earlier call must not divert a flow that is not asking for it.
+     * Consumed on read.
      */
-    public static function wait(int $userId, int $timeoutSec, callable $tick): ?string
+    public static function readOneShot(int $userId): ?string
     {
-        $deadline = microtime(true) + max(1, $timeoutSec);
-        while (microtime(true) < $deadline) {
-            $pass = self::read($userId);
-            if ($pass !== null) {
-                return $pass;
-            }
-            $tick();          // heartbeat + vérification d'arrêt
-            usleep(500000);   // 500 ms
+        self::purgeExpired();
+        $row = Database::query(
+            "SELECT passphrase_enc FROM ssh_unlocks WHERE user_id = ? AND one_shot = 1 AND expires_at > ?",
+            [$userId, time()]
+        );
+        if ($row === false || $row === null) {
+            return null;
         }
-        return null;
+        self::purge($userId);
+        try {
+            return Crypto::decrypt((string) $row['passphrase_enc']);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
-    /** Purge la ligne d'un utilisateur (remplacement de clé, suppression). */
+    /**
+     * Reads the credential deposited since $sinceUs (microseconds)
+     * for the CURRENT user, in any mode (one-shot or remembered):
+     * while the modal waits, the user is answering the CURRENT call,
+     * so a remembered submission counts too (explicit tab choice). A
+     * one-shot deposit is consumed on read; a remembered deposit
+     * stays for the next calls. Only deposits made after $sinceUs
+     * are considered: a credential memorized by an EARLIER call must
+     * never divert the current flow.
+     *
+     * @param int $sinceUs wait-start timestamp (microseconds)
+     */
+    public static function readDepositedSince(int $userId, int $sinceUs): ?string
+    {
+        self::purgeExpired();
+        $row = Database::query(
+            "SELECT passphrase_enc, one_shot FROM ssh_unlocks
+             WHERE user_id = ? AND deposited_at > ? AND expires_at > ?",
+            [$userId, $sinceUs, time()]
+        );
+        if ($row === false || $row === null) {
+            return null;
+        }
+        if ((int) $row['one_shot'] === 1) {
+            self::purge($userId);
+        }
+        try {
+            return Crypto::decrypt((string) $row['passphrase_enc']);
+        } catch (\Throwable) {
+            self::purge($userId);
+            return null;
+        }
+    }
+
+    /** Purges a user's line (key replacement, deletion). */
     public static function purge(int $userId): void
     {
         Database::query("DELETE FROM ssh_unlocks WHERE user_id = ?", [$userId], 'exec');
     }
 
-    /** Nettoyage opportuniste des lignes expirées (la table reste minuscule). */
+    /** Opportunistic cleanup of expired lines (the table stays tiny). */
     private static function purgeExpired(): void
     {
         Database::query("DELETE FROM ssh_unlocks WHERE expires_at <= ?", [time()], 'exec');

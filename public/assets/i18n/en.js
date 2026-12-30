@@ -151,6 +151,12 @@ window.HERMES_I18N.en = {
   'ssh.unlock_cancel': 'Skip',
   'ssh.unlock_countdown': 'The server is waiting for the passphrase — giving up in {s} s.',
   'ssh.unlock_memoriser': 'Remember the passphrase for 5 minutes (encrypted in the database)',
+  'ssh.tab_key': 'Key passphrase',
+  'ssh.tab_password': 'Username + password',
+  'ssh.username_label': 'Remote username',
+  'ssh.password_label': 'Remote password',
+  'ssh.password_memoriser': 'Remember the password for 5 minutes (encrypted in the database)',
+  'ssh.password_required': 'Password required.',
 
   // --- Config modal ---
   'config.title': 'System config',

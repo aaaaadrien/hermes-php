@@ -2,22 +2,27 @@
 /**
  * Ssh
  * ===============================
- * Client SSH.
+ * SSH client.
  *
- * Exécute des commandes sur des machines distantes via le binaire ssh
- * (OpenSSH). Aucun shell local : les arguments sont passés en tableau
- * à proc_open (pas d'injection shell).
+ * Runs commands on remote machines through the ssh binary
+ * (OpenSSH). No local shell: arguments are passed as an array
+ * to proc_open (no shell injection).
  *
- * Seule la clé personnelle de l'utilisateur ($keyPath, voir SshKeys)
- * est utilisée : pas de clé serveur. Sans clé, aucune commande SSH
- * n'est possible ($keyPath est obligatoire).
+ * Two authentication modes:
+ *  - the user's personal key ($keyPath, see SshKeys): the only
+ *    key source (no server key);
+ *  - remote password ($passwordAuth): username + password entered
+ *    in the unlock modal, handed to ssh through the same askpass
+ *    mechanism; public-key authentication is disabled on the ssh
+ *    side (PubkeyAuthentication=no).
  *
- * Quand la clé est protégée par une passphrase, elle est fournie à ssh
- * via un script « askpass » temporaire (SSH_ASKPASS_REQUIRE=force) ;
- * BatchMode est alors retiré (il désactiverait askpass).
+ * When the key is protected by a passphrase (or in password
+ * mode), the secret is handed to ssh through a temporary "askpass"
+ * script (SSH_ASKPASS_REQUIRE=force); BatchMode is then removed
+ * (it would disable askpass).
  *
- * known_hosts : lu depuis la config (ssh.known_hosts_path) ; un
- * chemin relatif est résolu depuis la racine de l'application.
+ * known_hosts: read from the config (ssh.known_hosts_path); a
+ * relative path is resolved from the application root.
  */
 
 declare(strict_types=1);
@@ -26,24 +31,28 @@ namespace Hermes;
 
 class Ssh
 {
-    /** Garde-fou local : hôte et utilisateur en caractères sûrs uniquement. */
+    /** Local guard: host and user must use safe characters only. */
     private const HOST_RE = '/^[A-Za-z0-9._-]+$/';
     private const USER_RE = '/^[A-Za-z0-9._-]+$/';
 
-    /** Plafond dur de capture (évite la saturation RAM par du binaire). */
+    /** Hard capture cap (avoids RAM saturation by binary output). */
     private const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
 
     /**
-     * Exécute une commande sur un hôte distant.
+     * Runs a command on a remote host.
      *
-     * @param string $host nom d'hôte ou IP (pas d'options ssh, pas d'espace)
-     * @param string $command commande shell exécutée à distance
-     * @param string|null $user utilisateur (sinon défaut de config)
-     * @param int|null $port port ssh (sinon défaut de config)
-     * @param string|null $stdin données envoyées sur l'entrée standard
-     * @param string|null $keyPath chemin de la clé privée personnelle de
-     *        l'utilisateur (OBLIGATOIRE — il n'y a pas de clé serveur)
-     * @param string|null $passphrase passphrase de la clé personnelle (null/'' = aucune)
+     * @param string $host hostname or IP (no ssh options, no spaces)
+     * @param string $command shell command run remotely
+     * @param string|null $user user (otherwise the config default)
+     * @param int|null $port ssh port (otherwise the config default)
+     * @param string|null $stdin data sent to the standard input
+     * @param string|null $keyPath path of the user's personal private
+     *        key (REQUIRED in key mode — ignored in password mode)
+     * @param string|null $passphrase secret handed to askpass: personal
+     *        key passphrase, or remote password in $passwordAuth mode
+     *        (null/'' = none)
+     * @param bool|null $passwordAuth true: remote password authentication
+     *        (no key, askpass = password)
      * @return array{exit:int, stdout:string, stderr:string, timeout:bool, truncated:bool}
      */
     public static function exec(
@@ -55,6 +64,7 @@ class Ssh
         ?string $stdin = null,
         ?string $keyPath = null,
         ?string $passphrase = null,
+        ?bool $passwordAuth = null,
     ): array {
         $host = trim($host);
         $user = trim((string) ($user ?? $conf->get('ssh', 'default_user', 'root')));
@@ -73,17 +83,28 @@ class Ssh
         }
 
         $passphrase = (string) ($passphrase ?? '');
-        // Clé personnelle de l'utilisateur (fichier temporaire 0600) :
-        // seule source de clé.
-        if ($keyPath === null || trim($keyPath) === '') {
-            throw new \RuntimeException(Lang::t('ssh.no_key_registered'));
-        }
-        if (!is_file($keyPath) || !is_readable($keyPath)) {
-            throw new \RuntimeException(Lang::t('ssh.key_unreadable'));
+        $passwordAuth = $passwordAuth === true;
+
+        if ($passwordAuth) {
+            // Password mode: no key file, askpass transports the
+            // remote password.
+            if ($passphrase === '') {
+                throw new \RuntimeException(Lang::t('ssh.password_required'));
+            }
+        } else {
+            // User's personal key (temporary 0600 file): the only key
+            // source.
+            if ($keyPath === null || trim($keyPath) === '') {
+                throw new \RuntimeException(Lang::t('ssh.no_key_registered'));
+            }
+            if (!is_file($keyPath) || !is_readable($keyPath)) {
+                throw new \RuntimeException(Lang::t('ssh.key_unreadable'));
+            }
         }
 
-        // Passphrase : script askpass temporaire + environnement complet
-        // (proc_open REMPLACE l'environnement : fusion avec getenv()).
+        // Passphrase / password: temporary askpass script + full
+        // environment (proc_open REPLACES the environment: merge with
+        // getenv()).
         $askpassFile = null;
         $env = null;
         if ($passphrase !== '') {
@@ -94,16 +115,34 @@ class Ssh
         $args = [
             'timeout', '--preserve-status', '-k', '5', (string) $cmdTimeout,
             'ssh',
-            '-i', $keyPath,
-            '-p', (string) $port,
         ];
-        if ($passphrase === '') {
-            // Pas de passphrase : mode strictement non interactif.
+        if (!$passwordAuth) {
+            $args[] = '-i';
+            $args[] = $keyPath;
+        }
+        $args[] = '-p';
+        $args[] = (string) $port;
+
+        if ($passwordAuth) {
+            // Password authentication: askpass answers the "password:"
+            // prompts; public-key authentication is disabled (the
+            // personal key / agent must not be tried).
+            // NumberOfPasswordPrompts=1: a wrong password must NOT be
+            // retried internally (the bounded attempt loop belongs to
+            // the caller).
+            $args[] = '-o';
+            $args[] = 'PubkeyAuthentication=no';
+            $args[] = '-o';
+            $args[] = 'PreferredAuthentications=password,keyboard-interactive';
+            $args[] = '-o';
+            $args[] = 'NumberOfPasswordPrompts=1';
+        } elseif ($passphrase === '') {
+            // No passphrase: strictly non-interactive mode.
             $args[] = '-o';
             $args[] = 'BatchMode=yes';
         } else {
-            // BatchMode désactiverait askpass : retiré. Authentification
-            // par clé publique uniquement (pas de prompt mot de passe possible).
+            // BatchMode would disable askpass: removed. Public-key
+            // authentication only (no password prompt possible).
             $args[] = '-o';
             $args[] = 'PreferredAuthentications=publickey';
         }
@@ -123,7 +162,7 @@ class Ssh
         $args[] = $command;
 
         $descriptors = [
-            ['pipe', 'r'], // stdin (entrée éventuelle de la commande + fermeture)
+            ['pipe', 'r'], // stdin (possible command input + close)
             ['pipe', 'w'], // stdout
             ['pipe', 'w'], // stderr
         ];
@@ -153,7 +192,7 @@ class Ssh
                 $read = [$pipes[1], $pipes[2]];
                 $write = $except = null;
                 $sec = 0;
-                $usec = 200000; // pas de 200 ms : heartbeat + vérification d'arrêt
+                $usec = 200000; // 200 ms step: heartbeat + stop check
                 $ready = @stream_select($read, $write, $except, $sec, $usec);
 
                 if ($ready !== false) {
@@ -206,9 +245,9 @@ class Ssh
             }
         }
 
-        // timeout(1) renvoie 124 quand la commande a été tuée ;
-        // --preserve-status renvoie sinon le code de ssh. Un code négatif
-        // = signal (kill local).
+        // timeout(1) returns 124 when the command was killed;
+        // --preserve-status otherwise returns ssh's own code. A negative
+        // code = signal (local kill).
         if ($exit < 0) {
             $timedOut = true;
         }
@@ -226,10 +265,9 @@ class Ssh
     }
 
     /**
-     * Écrit un script « askpass » temporaire (0700) qui affiche la
-     * passphrase fournie : ssh et ssh-keygen l'utilisent pour une saisie
-     * non interactive (SSH_ASKPASS_REQUIRE=force). L'appelant doit
-     * supprimer le fichier.
+     * Writes a temporary "askpass" script (0700) that prints the given
+     * passphrase: ssh and ssh-keygen use it for non-interactive input
+     * (SSH_ASKPASS_REQUIRE=force). The caller must delete the file.
      */
     public static function writeAskpass(string $passphrase): string
     {
@@ -241,17 +279,17 @@ class Ssh
         if ($script === false) {
             throw new \RuntimeException(Lang::t('ssh.askpass_failed'));
         }
-        // Format guillemeté : sans lui, le shell retirerait l'antislash
-        // de « \n » et printf afficherait un « n » littéral.
+        // Quoted format: without it the shell would strip the backslash
+        // from "\n" and printf would print a literal "n".
         file_put_contents($script, "#!/bin/sh\nprintf '%s\\n' " . self::quote($passphrase) . "\n");
         chmod($script, 0700);
         return $script;
     }
 
     /**
-     * Environnement complet + variables askpass. proc_open REMPLACE
-     * l'environnement quand un tableau est fourni : on fusionne avec
-     * l'environnement courant (getenv()).
+     * Full environment + askpass variables. proc_open REPLACES the
+     * environment when an array is given: merge with the current
+     * environment (getenv()).
      *
      * @return array<string,string>
      */
@@ -270,8 +308,16 @@ class Ssh
     }
 
     /**
-     * Échappe une valeur pour l'interpolation dans une commande shell
-     * distante (guillemets simples, apostrophes internes échappées).
+     * Username accepted by exec() (same guard as the ssh invocation).
+     */
+    public static function isValidUser(string $user): bool
+    {
+        return preg_match(self::USER_RE, trim($user)) === 1;
+    }
+
+    /**
+     * Escapes a value for interpolation in a remote shell command
+     * (single quotes, internal apostrophes escaped).
      */
     public static function quote(string $s): string
     {

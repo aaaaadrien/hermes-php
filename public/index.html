@@ -205,7 +205,11 @@
   </div>
 
   <!-- Déverrouillage SSH pendant un chat (pause du flux : l'attend
-       serveur expire au bout de ssh.passphrase_wait_timeout secondes). -->
+       serveur expire au bout de ssh.passphrase_wait_timeout secondes).
+       Deux onglets : passphrase de la clé personnelle, ou utilisateur +
+       mot de passe distants (ssh.mot_de_passe_autorise). Le champ
+       « required » du tab inactif est retiré par JS (un input requis
+       masqué bloquerait la soumission). -->
   <div id="modal-ssh-unlock" class="modal hidden" data-modal="ssh-unlock">
     <div class="modal-box">
       <div class="modal-header">
@@ -216,12 +220,26 @@
         <form id="form-ssh-unlock" class="form-column">
           <p class="modal-info" id="ssh-unlock-message"></p>
           <p class="ssh-countdown hidden" id="ssh-unlock-countdown"></p>
-          <label><span data-i18n="ssh.passphrase_label">Passphrase (si la clé en est protégée une)</span>
-            <input type="password" id="ssh-unlock-passphrase" class="ssh-silent-field" autocomplete="off" required />
-          </label>
+          <div id="ssh-unlock-tabs" class="login-tabs">
+            <button type="button" class="login-tab active" data-tab="passphrase" data-i18n="ssh.tab_key">Passphrase de la clé</button>
+            <button type="button" class="login-tab" data-tab="password" data-i18n="ssh.tab_password">Utilisateur + mot de passe</button>
+          </div>
+          <div id="ssh-tab-passphrase" class="form-column ssh-tab-panel">
+            <label><span data-i18n="ssh.passphrase_label">Passphrase (si la clé en est protégée une)</span>
+              <input type="password" id="ssh-unlock-passphrase" class="ssh-silent-field" autocomplete="off" />
+            </label>
+          </div>
+          <div id="ssh-tab-password" class="form-column ssh-tab-panel hidden">
+            <label><span data-i18n="ssh.username_label">Nom d'utilisateur distant</span>
+              <input type="text" id="ssh-unlock-username" autocomplete="off" spellcheck="false" />
+            </label>
+            <label><span data-i18n="ssh.password_label">Mot de passe distant</span>
+              <input type="password" id="ssh-unlock-password" class="ssh-silent-field" autocomplete="new-password" />
+            </label>
+          </div>
           <label class="ssh-remember-label">
             <input type="checkbox" id="ssh-unlock-remember" />
-            <span data-i18n="ssh.unlock_memoriser">Mémoriser la passphrase 5 minutes (chiffrée en base)</span>
+            <span id="ssh-unlock-memoriser-label" data-i18n="ssh.unlock_memoriser">Mémoriser la passphrase 5 minutes (chiffrée en base)</span>
           </label>
           <div id="ssh-unlock-error" class="login-error hidden"></div>
           <div class="modal-footer">
