@@ -15,6 +15,7 @@
  *   - ods      : phpoffice/phpspreadsheet (Writer\Ods)
  *   - pptx     : phpoffice/phppresentation (Writer\PowerPoint2007)
  *   - odp      : phpoffice/phppresentation (Writer\ODPresentation)
+ *   - svg      : raw vector markup (validated XML, no conversion)
  *
  * The docx/odt, xlsx/ods, and pptx/odp pairs share the same
  * content model: only the writer (OOXML or OpenDocument) changes.
@@ -53,6 +54,7 @@ class DocumentGenerator
             'ods'    => self::generateOds($content),
             'pptx'   => self::generatePptx($content),
             'odp'    => self::generateOdp($content),
+            'svg'    => self::generateSvg($content),
             default  => throw new \InvalidArgumentException(Lang::t('docgen.format_unsupported', ['format' => $format])),
         };
     }
@@ -72,6 +74,44 @@ class DocumentGenerator
         ]);
         $mpdf->WriteHTML($html);
         return $mpdf->Output('', 'S');
+    }
+
+    /**
+     * SVG: the content is already vector markup, so there is no
+     * markdown conversion. The input is validated as well-formed XML
+     * rooted at <svg>, a markdown code fence is unwrapped if the model
+     * added one, and the namespace declaration + XML prolog are ensured
+     * so the file renders standalone in any browser.
+     *
+     * @throws \InvalidArgumentException when the content is not a valid SVG
+     */
+    private static function generateSvg(string $content): string
+    {
+        $svg = trim($content);
+        // Strip a UTF-8 BOM if present (breaks XML parsers).
+        $svg = preg_replace('/^\xEF\xBB\xBF/', '', $svg) ?? $svg;
+        // Unwrap a ```svg ... ``` code fence if the model wrapped it.
+        if (preg_match('/^```[a-zA-Z]*[ \t]*\r?\n(.*)\r?\n?[ \t]*```$/s', $svg, $m)) {
+            $svg = trim($m[1]);
+        }
+        // Reject anything that is not a well-formed XML document with an
+        // <svg> root. Entity loading stays off (LIBXML_NONET, no NOENT):
+        // an SVG is data, never a document to expand.
+        $prevErrors = libxml_use_internal_errors(true);
+        $doc = simplexml_load_string($svg, \SimpleXMLElement::class, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevErrors);
+        if ($doc === false || $doc->getName() !== 'svg') {
+            throw new \InvalidArgumentException(Lang::t('docgen.svg_invalid'));
+        }
+        // Ensure the namespace so the file opens standalone (browsers
+        // require xmlns on the root element of a bare .svg file).
+        if (!str_contains($svg, 'xmlns=')) {
+            $svg = preg_replace('/<svg\b/', '<svg xmlns="http://www.w3.org/2000/svg"', $svg, 1) ?? $svg;
+        }
+        // Normalise the prolog to a single UTF-8 declaration.
+        $svg = preg_replace('/^<\?xml[^?]*\?>\s*/', '', $svg) ?? $svg;
+        return '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . $svg . "\n";
     }
 
 

@@ -1167,7 +1167,7 @@ class Tools
         return ['sampleRate' => $sampleRate, 'channels' => $channels, 'bits' => $bits, 'data' => $data];
     }
     // ------------------------------------------------------------------
-    // File generation (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp)
+    // File generation (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp, svg)
     // ------------------------------------------------------------------
 
     /**
@@ -1218,6 +1218,9 @@ class Tools
             } elseif ($fmt === 'odp') {
                 $data = DocumentGenerator::generate($content, 'odp');
                 $mime = 'application/vnd.oasis.opendocument.presentation';
+            } elseif ($fmt === 'svg') {
+                $data = DocumentGenerator::generate($content, 'svg');
+                $mime = 'image/svg+xml';
             } else {
                 return Lang::t('tools.format_unsupported', ['format' => $format]);
             }
@@ -1363,7 +1366,7 @@ class Tools
                         'type' => 'object',
                         'properties' => [
                             'content' => ['type' => 'string', 'description' => Lang::t('cat.generateFile.param.content')],
-                            'format' => ['type' => 'string', 'enum' => ['txt', 'md', 'csv', 'pdf', 'docx', 'odt', 'xlsx', 'ods', 'pptx', 'odp'], 'description' => Lang::t('cat.generateFile.param.format')],
+                            'format' => ['type' => 'string', 'enum' => ['txt', 'md', 'csv', 'pdf', 'docx', 'odt', 'xlsx', 'ods', 'pptx', 'odp', 'svg'], 'description' => Lang::t('cat.generateFile.param.format')],
                             'fileName' => ['type' => 'string', 'description' => Lang::t('cat.generateFile.param.fileName')],
                         ],
                         'required' => ['content', 'format', 'fileName'],

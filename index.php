@@ -1005,7 +1005,7 @@ function detectToolChoiceFichier(string $prompt, array $nomsOutils): ?array
     }
     $forcer = fn () => ['type' => 'function', 'function' => ['name' => 'generateFile']];
     // 1. Explicit file extension: .md, .csv, .xlsx, .pptx, .odt, .txt, ...
-    if (preg_match('/\.(md|markdown|csv|xlsx|xls|ods|txt|docx|odt|pdf|pptx|odp|ppt|html|htm|json|tsv|xml)\b/i', $prompt)) {
+    if (preg_match('/\.(md|markdown|csv|xlsx|xls|ods|txt|docx|odt|pdf|pptx|odp|ppt|html|htm|json|tsv|xml|svg)\b/i', $prompt)) {
         return $forcer();
     }
     // 2. Explicit format keyword (markdown, excel, xlsx, csv, pdf, docx,
@@ -1013,8 +1013,8 @@ function detectToolChoiceFichier(string $prompt, array $nomsOutils): ?array
     //    file context:
     //    « un excel », « en csv », « fichier markdown », « un rapport pdf »,
     //    « convertis en xlsx », « une présentation pptx », « en odt »...
-    if (preg_match('/\b(un|une|en|dans|vers|sous|de|pour|des|mon|ma|mes|ton|ta|tes|notre|format|fichier|document|rapport|tableur)\s+(markdown|excel|xlsx|csv|pdf|docx|odt|ods|odp|libreoffice|openoffice|txt|pptx|powerpoint|presentation|présentation|diaporama|slides|spreadsheet)\b/i', $prompt)
-        || preg_match('/\b(markdown|excel|xlsx|csv|pdf|docx|odt|ods|odp|libreoffice|openoffice|txt|pptx|powerpoint|presentation|présentation|diaporama|slides|spreadsheet)\s+(fichier|document|tableau|rapport|de|des|avec|contenant|listant|format)\b/i', $prompt)
+    if (preg_match('/\b(un|une|en|dans|vers|sous|de|pour|des|mon|ma|mes|ton|ta|tes|notre|format|fichier|document|rapport|tableur)\s+(markdown|excel|xlsx|csv|pdf|docx|odt|ods|odp|libreoffice|openoffice|txt|pptx|powerpoint|presentation|présentation|diaporama|slides|spreadsheet|svg)\b/i', $prompt)
+        || preg_match('/\b(markdown|excel|xlsx|csv|pdf|docx|odt|ods|odp|libreoffice|openoffice|txt|pptx|powerpoint|presentation|présentation|diaporama|slides|spreadsheet|svg)\s+(fichier|document|tableau|rapport|de|des|avec|contenant|listant|format)\b/i', $prompt)
         || preg_match('/(^|\n)\s*(markdown|excel|xlsx|csv|pdf|docx|odt|ods|odp|libreoffice|openoffice|txt|pptx|powerpoint|presentation|présentation|diaporama|slides|spreadsheet)\b/i', $prompt)) {
         return $forcer();
     }
@@ -1027,7 +1027,7 @@ function detectToolChoiceFichier(string $prompt, array $nomsOutils): ?array
     // 4. Creation / export verb + fichier, document, rapport,
     //    présentation, export...
     if (preg_match(
-        '/\b(générer|generer|génère|genere|generate|créer|creer|crée|cree|create|création|creation|exporter|exporte|export|produire|produis|produit|fabriquer|fabrique|rédiger|rediger|rédige|redige|préparer|preparer|prépare|prepare|établir|etablir|établis|etabli|composer|compose|dresser|dresse|faire|fais|donner|donne|donnes|fournir|fournis|veux|veut|voudrais|voudra|aimerais|aimerait)\b[^\n]{0,80}\b(fichier|document|rapport|export|exportation|file|spreadsheet|presentation|présentation|diaporama|powerpoint|pptx|odt|ods|odp|libreoffice)\b/i',
+        '/\b(générer|generer|génère|genere|generate|créer|creer|crée|cree|create|création|creation|exporter|exporte|export|produire|produis|produit|fabriquer|fabrique|rédiger|rediger|rédige|redige|préparer|preparer|prépare|prepare|établir|etablir|établis|etabli|composer|compose|dresser|dresse|faire|fais|donner|donne|donnes|fournir|fournis|veux|veut|voudrais|voudra|aimerais|aimerait)\b[^\n]{0,80}\b(fichier|document|rapport|export|exportation|file|spreadsheet|presentation|présentation|diaporama|powerpoint|pptx|odt|ods|odp|libreoffice|svg)\b/i',
         $prompt,
     )) {
         return $forcer();

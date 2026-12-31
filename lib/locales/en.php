@@ -60,7 +60,7 @@ return [
     // ------------------------------------------------------------------
     // Tool catalogue (descriptions sent to the LLM)
     // ------------------------------------------------------------------
-    'cat.generateFile.desc' => 'Generates a downloadable file (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp) from textual content. Use this tool whenever the user wants a file they can download (export, save, download, create a file), including for markdown (md) or plain text: the file is then made available for download. ODF formats are the open equivalents of Office formats: odt = docx (document), ods = xlsx (spreadsheet), odp = pptx (presentation) — use them when the user explicitly asks for an ODF / LibreOffice / OpenOffice file. For a presentation (pptx or odp), write the content in markdown: the first “#” title becomes the title slide, each “##” or “###” opens a new slide, lists (- or 1.) become bullets, and pipe tables (| a | b |) become tables. Never just display the content in the response or ask the user to copy-paste it when a file is expected.',
+    'cat.generateFile.desc' => 'Generates a downloadable file (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp, svg) from textual content. Use this tool whenever the user wants a file they can download (export, save, download, create a file), including for markdown (md) or plain text: the file is then made available for download. ODF formats are the open equivalents of Office formats: odt = docx (document), ods = xlsx (spreadsheet), odp = pptx (presentation) — use them when the user explicitly asks for an ODF / LibreOffice / OpenOffice file. For a presentation (pptx or odp), write the content in markdown: the first “#” title becomes the title slide, each “##” or “###” opens a new slide, lists (- or 1.) become bullets, and pipe tables (| a | b |) become tables. For a vector drawing (svg), write the raw SVG markup (root <svg …>) directly in the content, without markdown: logos, icons, diagrams, illustrations. Never just display the content in the response or ask the user to copy-paste it when a file is expected.',
     'cat.generateFile.param.content' => 'Full content to put in the file (raw text or markdown).',
     'cat.generateFile.param.fileName' => 'File name without extension (e.g. weather_report, summary_2024).',
     'cat.generateFile.param.format' => 'Format of the file to generate.',
@@ -164,6 +164,7 @@ return [
     // Document generation
     // ------------------------------------------------------------------
     'docgen.format_unsupported' => 'Unsupported format: {format}',
+    'docgen.svg_invalid' => 'Invalid SVG: the content must be a well-formed XML document with an <svg> root.',
     'docgen.sheet_name' => 'Document',
     'docgen.presentation_title' => 'Presentation',
 

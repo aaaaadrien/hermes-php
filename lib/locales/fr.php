@@ -60,7 +60,7 @@ return [
     // ------------------------------------------------------------------
     // Catalogue des outils (descriptions envoyées au LLM)
     // ------------------------------------------------------------------
-    'cat.generateFile.desc' => 'Génère un fichier téléchargeable (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp) à partir d\'un contenu textuel. Utilise cet outil dès que l\'utilisateur veut un fichier qu\'il pourra télécharger (exporter, sauvegarder, télécharger, créer un fichier), y compris pour du markdown (md) ou du texte simple : le fichier est alors mis à disposition au téléchargement. Les formats ODF sont les équivalents ouverts des formats Office : odt = docx (document), ods = xlsx (tableur), odp = pptx (présentation) — utilise-les quand l\'utilisateur demande explicitement un fichier ODF / LibreOffice / OpenOffice. Pour une présentation (pptx ou odp), écris le contenu en markdown : le premier titre « # » devient la diapositive de titre, chaque « ## » ou « ### » ouvre une nouvelle diapositive, les listes (- ou 1.) deviennent des puces, et les tableaux en pipes (| a | b |) deviennent des tableaux. Ne te contente jamais d\'afficher le contenu dans la réponse ni de demander à l\'utilisateur de le copier-coller quand un fichier est attendu.',
+    'cat.generateFile.desc' => 'Génère un fichier téléchargeable (txt, md, csv, pdf, docx, odt, xlsx, ods, pptx, odp, svg) à partir d\'un contenu textuel. Utilise cet outil dès que l\'utilisateur veut un fichier qu\'il pourra télécharger (exporter, sauvegarder, télécharger, créer un fichier), y compris pour du markdown (md) ou du texte simple : le fichier est alors mis à disposition au téléchargement. Les formats ODF sont les équivalents ouverts des formats Office : odt = docx (document), ods = xlsx (tableur), odp = pptx (présentation) — utilise-les quand l\'utilisateur demande explicitement un fichier ODF / LibreOffice / OpenOffice. Pour une présentation (pptx ou odp), écris le contenu en markdown : le premier titre « # » devient la diapositive de titre, chaque « ## » ou « ### » ouvre une nouvelle diapositive, les listes (- ou 1.) deviennent des puces, et les tableaux en pipes (| a | b |) deviennent des tableaux. Pour un dessin vectoriel (svg), écris le balisage SVG brut (racine <svg …>) directement dans le contenu, sans markdown : logos, icônes, schémas, illustrations. Ne te contente jamais d\'afficher le contenu dans la réponse ni de demander à l\'utilisateur de le copier-coller quand un fichier est attendu.',
     'cat.generateFile.param.content' => 'Contenu complet à mettre dans le fichier (texte brut ou markdown).',
     'cat.generateFile.param.fileName' => 'Nom du fichier sans extension (ex : rapport_meteo, synthese_2024).',
     'cat.generateFile.param.format' => 'Format du fichier à générer.',
@@ -164,6 +164,7 @@ return [
     // Génération de documents
     // ------------------------------------------------------------------
     'docgen.format_unsupported' => 'Format non supporté : {format}',
+    'docgen.svg_invalid' => 'SVG invalide : le contenu doit être un document XML bien formé avec une racine <svg>.',
     'docgen.sheet_name' => 'Document',
     'docgen.presentation_title' => 'Présentation',
 
